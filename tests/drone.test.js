@@ -1,6 +1,6 @@
 // @ts-check
 import { describe, it, expect } from 'vitest';
-import { createDrone, updateDrone, canSee, DRONE } from '../src/core/drone.js';
+import { createDrone, updateDrone, canSee, hitDrone, DRONE } from '../src/core/drone.js';
 import { gridFrom, at } from './helpers.js';
 
 const hall = gridFrom([
@@ -106,5 +106,34 @@ describe('police drone', () => {
       e = updateDrone(d, car, hall, dt);
     }
     expect(e).toBe('lost');
+  });
+});
+
+describe('getting shot', () => {
+  it('a calm drone that gets shot starts chasing you at once', () => {
+    const d = make();
+    expect(hitDrone(d, at(6, 1))).toBe('alarm');
+    expect(d.state).toBe('chase');
+  });
+
+  it('is knocked out on the third hit, blind while down, then reboots', () => {
+    const d = make();
+    hitDrone(d, at(6, 1));
+    hitDrone(d, at(6, 1));
+    expect(hitDrone(d, at(6, 1))).toBe('downed');
+    expect(canSee(d, at(3, 1), hall)).toBe(false);
+    /** @type {string|null} */
+    let e = null;
+    let steps = 0;
+    for (; steps < 1000 && e !== 'rebooted'; steps++) e = updateDrone(d, at(3, 1), hall, dt);
+    expect(e).toBe('rebooted');
+    expect(steps * dt).toBeCloseTo(DRONE.downTime, 1);
+  });
+
+  it('higher alert means longer sight and a faster chase', () => {
+    const d = make();
+    const justOutOfRange = { x: d.x + DRONE.range + 10, y: d.y };
+    expect(canSee(d, justOutOfRange, hall, 1)).toBe(false);
+    expect(canSee(d, justOutOfRange, hall, 1.4)).toBe(true);
   });
 });
