@@ -23,7 +23,7 @@ export const CAR = Object.freeze({
 });
 
 /**
- * @typedef {{ throttle: number, steer: number, handbrake: boolean }} Controls  throttle and steer in [-1, 1]
+ * @typedef {{ throttle: number, steer: number, handbrake: boolean, fire?: boolean }} Controls  throttle and steer in [-1, 1]
  * @typedef {{ x: number, y: number, half: number, angle: number, vx: number, vy: number, drifting: boolean }} Car
  */
 
