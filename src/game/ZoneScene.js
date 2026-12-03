@@ -1,8 +1,9 @@
 // @ts-check
 import Phaser from 'phaser';
 import { createZone, loadZone, stepZone, heat } from '../core/zone.js';
+import { alertLevel, droneBoost } from '../core/alert.js';
 import { createClock, advance } from '../core/clock.js';
-import { visionPolygon } from '../core/drone.js';
+import { visionPolygon, DRONE } from '../core/drone.js';
 import { speedOf } from '../core/car.js';
 import { COLORS } from './colors.js';
 import zoneMap from '../data/zones/scrapyard-streets.json';
@@ -54,7 +55,7 @@ export class ZoneScene extends Phaser.Scene {
     hudCam.ignore(this.children.list.filter((o) => o !== this.hud));
 
     const kb = /** @type {Phaser.Input.Keyboard.KeyboardPlugin} */ (this.input.keyboard);
-    this.keys = kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,R');
+    this.keys = kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,R,X,J');
     kb.on('keydown-R', () => this.restart());
 
     // Read-only hook for the Playwright smoke test and for poking around in devtools.
@@ -62,7 +63,7 @@ export class ZoneScene extends Phaser.Scene {
   }
 
   restart() {
-    this.zone = createZone(this.zone.def);
+    this.zone = createZone(this.zone.def, this.zone.alert.value);
     this.skids = [];
     this.banner?.setText('').setVisible(false);
   }
@@ -73,8 +74,10 @@ export class ZoneScene extends Phaser.Scene {
       phase: z.phase,
       timesCaught: z.timesCaught,
       heat: heat(z),
+      alert: { value: z.alert.value, level: alertLevel(z.alert) },
+      bolts: z.weapon.bolts.length,
       car: { x: z.car.x, y: z.car.y, angle: z.car.angle, speed: speedOf(z.car) },
-      drones: z.drones.map((d) => ({ id: d.id, state: d.state, suspicion: d.suspicion })),
+      drones: z.drones.map((d) => ({ id: d.id, x: d.x, y: d.y, state: d.state, suspicion: d.suspicion, hp: d.hp })),
     };
   }
 
@@ -84,6 +87,7 @@ export class ZoneScene extends Phaser.Scene {
       throttle: (k.UP.isDown || k.W.isDown ? 1 : 0) - (k.DOWN.isDown || k.S.isDown ? 1 : 0),
       steer: (k.RIGHT.isDown || k.D.isDown ? 1 : 0) - (k.LEFT.isDown || k.A.isDown ? 1 : 0),
       handbrake: k.SPACE.isDown,
+      fire: k.X.isDown || k.J.isDown,
     };
   }
 
@@ -115,6 +119,20 @@ export class ZoneScene extends Phaser.Scene {
         break;
       case 'alarm':
         cam.flash(120, 255, 46, 136);
+        break;
+      case 'hit': {
+        const d = this.zone.drones.find((x) => x.id === e.by);
+        if (d) this.burst(d.x, d.y, COLORS.ghost, 6);
+        break;
+      }
+      case 'downed': {
+        const d = this.zone.drones.find((x) => x.id === e.by);
+        if (d) this.burst(d.x, d.y, COLORS.axiom, 26);
+        cam.shake(140, 0.006);
+        break;
+      }
+      case 'alertLevel':
+        cam.flash(200, 255, 46, 136, false);
         break;
       case 'caught':
         this.flash = 0.5;
@@ -211,8 +229,8 @@ export class ZoneScene extends Phaser.Scene {
 
     // Vision cones on the ground, under the car.
     for (const d of z.drones) {
-      if (d.state === 'chase') continue;
-      const cone = visionPolygon(d, z.def.grid);
+      if (d.state === 'chase' || d.state === 'downed') continue;
+      const cone = visionPolygon(d, z.def.grid, droneBoost(z.alert));
       g.fillStyle(d.state === 'patrol' ? COLORS.axiom : COLORS.amber, d.state === 'patrol' ? 0.13 : 0.22 + d.suspicion * 0.25).fillPoints(cone, true);
     }
 
@@ -231,6 +249,14 @@ export class ZoneScene extends Phaser.Scene {
 
     // Drones fly: drawn above the car, with a shadow and a siren while chasing.
     for (const d of z.drones) {
+      if (d.state === 'downed') {
+        // Knocked out: grounded, grey, smoking, with a reboot ring filling up.
+        g.fillStyle(0x3a3f5c, 1).fillTriangle(d.x + 10, d.y, d.x - 8, d.y + 8, d.x - 8, d.y - 8);
+        if (Math.random() < 0.3) this.sparks.push({ x: d.x, y: d.y, vx: (Math.random() - 0.5) * 30, vy: -20 - Math.random() * 30, life: 0.6, color: 0x555b7a });
+        g.lineStyle(2, COLORS.axiom, 0.6).beginPath()
+          .arc(d.x, d.y, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - d.downFor / DRONE.downTime)).strokePath();
+        continue;
+      }
       g.fillStyle(0x000000, 0.35).fillEllipse(d.x + 6, d.y + 10, 22, 12);
       if (d.state === 'chase') {
         const on = Math.sin(now * 18) > 0;
@@ -249,6 +275,16 @@ export class ZoneScene extends Phaser.Scene {
         g.fillStyle(0x000000, 0.7).fillRect(d.x - 16, d.y - 26, 32, 5);
         g.fillStyle(COLORS.amber, 1).fillRect(d.x - 16, d.y - 26, 32 * d.suspicion, 5);
       }
+      if (d.hp < DRONE.hp) {
+        for (let i = 0; i < DRONE.hp; i++) g.fillStyle(i < d.hp ? COLORS.axiom : 0x333850, 1).fillRect(d.x - 10 + i * 8, d.y + 18, 6, 3);
+      }
+    }
+
+    // Energy bolts: a short bright streak along their velocity.
+    for (const b of z.weapon.bolts) {
+      const len = Math.hypot(b.vx, b.vy) || 1;
+      g.lineStyle(3, COLORS.ghost, 1).lineBetween(b.x, b.y, b.x - (b.vx / len) * 14, b.y - (b.vy / len) * 14);
+      g.fillStyle(0xffffff, 1).fillCircle(b.x, b.y, 2);
     }
 
     for (const s of this.sparks) g.fillStyle(s.color, Math.min(1, s.life * 3)).fillRect(s.x - 1.5, s.y - 1.5, 3, 3);
@@ -275,9 +311,12 @@ export class ZoneScene extends Phaser.Scene {
 
     const objective = { toNode: 'llega al nodo ◆', returning: heat(z) ? 'despista a la policía' : 'vuelve al garaje', done: 'hecho' }[z.phase];
     const kmh = Math.round(speedOf(c) * 0.6);
+    const level = alertLevel(z.alert);
+    const bars = '▮'.repeat(level) + '▯'.repeat(5 - level);
     this.hud?.setText(
-      `ZERO DAY · ${z.def.title}   objetivo: ${objective}   ${String(kmh).padStart(3)} km/h   ` +
+      `ZERO DAY   objetivo: ${objective}   ${String(kmh).padStart(3)} km/h   alerta AXIOM ${bars}   ` +
       `${heat(z) ? '⚠ PERSECUCIÓN ×' + heat(z) : ''}`,
     );
+    this.hud?.setColor(level >= 3 ? '#ff2e88' : '#9fb4ff');
   }
 }
