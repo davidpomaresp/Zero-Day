@@ -5,12 +5,33 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Zero Day</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #05060c; }
-      #game { width: 100vw; height: 100vh; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #07040f; font-family: 'Segoe UI', system-ui, sans-serif; color: #9fb4ff; }
+      #game canvas { display: block; }
+      .hud { position: fixed; pointer-events: none; text-shadow: 0 0 8px currentColor; }
+      #top { top: 16px; left: 20px; }
+      #top .label { font-size: 11px; letter-spacing: 3px; opacity: 0.7; }
+      #objective { font-size: 20px; color: #ffb547; }
+      #gauge { bottom: 20px; right: 28px; text-align: right; }
+      #speed { font-size: 56px; font-weight: 800; color: #3ef0ff; line-height: 1; }
+      #gauge small { font-size: 12px; letter-spacing: 3px; }
+      #alertbox { top: 16px; right: 24px; text-align: right; }
+      #alert i { display: inline-block; width: 22px; height: 10px; margin-left: 4px; border: 1px solid #ff2e88; transform: skewX(-20deg); }
+      #alert i.on { background: #ff2e88; box-shadow: 0 0 10px #ff2e88; }
+      #chase { margin-top: 8px; color: #ff2e88; font-size: 16px; animation: blink 0.5s steps(2) infinite; }
+      body.hot #alertbox .label { color: #ff2e88; }
+      #banner { top: 40%; left: 50%; transform: translate(-50%, -50%); font-size: 34px; color: #ffb547; text-align: center; background: #07040fcc; padding: 18px 28px; }
+      #banner small { font-size: 14px; color: #9fb4ff; }
+      #help { bottom: 18px; left: 20px; font-size: 11px; letter-spacing: 1px; opacity: 0.6; }
+      @keyframes blink { 50% { opacity: 0.3; } }
     </style>
   </head>
   <body>
     <div id="game"></div>
+    <div id="top" class="hud"><div class="label">OBJETIVO</div><div id="objective"></div></div>
+    <div id="alertbox" class="hud"><div class="label">ALERTA AXIOM</div><div id="alert"></div><div id="chase"></div></div>
+    <div id="gauge" class="hud"><div id="speed">0</div><small>KM/H</small></div>
+    <div id="help" class="hud">↑↓←→ / WASD conducir · ESPACIO derrapar · X disparar · R reiniciar</div>
+    <div id="banner" class="hud" hidden></div>
     <script type="module" src="/src/game/main.js"></script>
   </body>
 </html>
