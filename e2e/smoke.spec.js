@@ -44,5 +44,8 @@ test('boots, drives and the city walls stop the car', async ({ page }) => {
   const blocked = await snapshot(page);
   expect(blocked.car.x).toBeGreaterThanOrEqual(32 + 10);
 
+  // Fire: at least one energy bolt shows up.
+  await holdUntil(page, 'x', 's.bolts > 0');
+
   expect(errors).toEqual([]);
 });
