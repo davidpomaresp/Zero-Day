@@ -21,17 +21,21 @@ export const DRONE = Object.freeze({
   loseTime: 2.5,       // seconds without seeing you before giving up
   catchRadius: 34,
   catchTime: 0.8,      // seconds glued to you before you're caught
+  hp: 3,
+  downTime: 6,         // seconds knocked out before it reboots
 });
 
 /**
  * patrol -> suspicious (meter filling) -> chase (alarm!) -> lost sight long enough -> patrol
  * suspicious -> patrol if the meter drains first.
- * @typedef {'patrol' | 'suspicious' | 'chase'} DroneState
- * @typedef {'alarm' | 'lost' | 'caught'} DroneEvent
+ * Any state -> downed (shot 3 times) -> patrol when it reboots.
+ * @typedef {'patrol' | 'suspicious' | 'chase' | 'downed'} DroneState
+ * @typedef {'alarm' | 'lost' | 'caught' | 'downed' | 'rebooted'} DroneEvent
  * @typedef {{
  *   id: string, x: number, y: number, facing: number,
  *   path: Vec[], loop: boolean, target: number, dir: 1 | -1,
- *   state: DroneState, suspicion: number, lastSeen: Vec | null, unseenFor: number, glued: number
+ *   state: DroneState, suspicion: number, lastSeen: Vec | null, unseenFor: number, glued: number,
+ *   hp: number, downFor: number
  * }} Drone
  */
 
@@ -44,7 +48,7 @@ export const DRONE = Object.freeze({
 export function createDrone(id, path, loop) {
   if (path.length < 2) throw new Error(`drone ${id} needs at least 2 waypoints`);
   const facing = Math.atan2(path[1].y - path[0].y, path[1].x - path[0].x);
-  return { id, x: path[0].x, y: path[0].y, facing, path, loop, target: 1, dir: 1, state: 'patrol', suspicion: 0, lastSeen: null, unseenFor: 0, glued: 0 };
+  return { id, x: path[0].x, y: path[0].y, facing, path, loop, target: 1, dir: 1, state: 'patrol', suspicion: 0, lastSeen: null, unseenFor: 0, glued: 0, hp: DRONE.hp, downFor: 0 };
 }
 
 /** Wraps an angle into (-PI, PI]. */
@@ -65,15 +69,17 @@ function turnToward(/** @type {number} */ from, /** @type {number} */ to, /** @t
  * @param {Drone} d
  * @param {Vec} p
  * @param {Grid} grid
+ * @param {number} boost alert multiplier (1 = calm city)
  */
-export function canSee(d, p, grid) {
+export function canSee(d, p, grid, boost = 1) {
+  if (d.state === 'downed') return false;
   const dx = p.x - d.x;
   const dy = p.y - d.y;
   const dist = Math.hypot(dx, dy);
   if (d.state === 'chase') {
-    if (dist > DRONE.chaseRange) return false;
+    if (dist > DRONE.chaseRange * boost) return false;
   } else {
-    if (dist > DRONE.range) return false;
+    if (dist > DRONE.range * boost) return false;
     if (dist > 0 && Math.abs(wrapAngle(Math.atan2(dy, dx) - d.facing)) > DRONE.fov / 2) return false;
   }
   return hasLineOfSight(grid, d, p);
@@ -85,12 +91,12 @@ export function canSee(d, p, grid) {
  * @param {Grid} grid
  * @returns {Vec[]} first point is the drone itself
  */
-export function visionPolygon(d, grid, rays = 28) {
+export function visionPolygon(d, grid, boost = 1, rays = 28) {
   /** @type {Vec[]} */
   const pts = [{ x: d.x, y: d.y }];
   for (let i = 0; i <= rays; i++) {
     const a = d.facing - DRONE.fov / 2 + (DRONE.fov * i) / rays;
-    const r = castRay(grid, d.x, d.y, a, DRONE.range);
+    const r = castRay(grid, d.x, d.y, a, DRONE.range * boost);
     pts.push({ x: d.x + Math.cos(a) * r, y: d.y + Math.sin(a) * r });
   }
   return pts;
@@ -133,10 +139,19 @@ function followPath(d, dt) {
  * @param {Vec} car
  * @param {Grid} grid
  * @param {number} dt
+ * @param {number} boost alert multiplier (1 = calm city)
  * @returns {DroneEvent | null}
  */
-export function updateDrone(d, car, grid, dt) {
-  const sees = canSee(d, car, grid);
+export function updateDrone(d, car, grid, dt, boost = 1) {
+  if (d.state === 'downed') {
+    d.downFor -= dt;
+    if (d.downFor > 0) return null;
+    d.state = 'patrol';
+    d.hp = DRONE.hp;
+    d.suspicion = 0;
+    return 'rebooted';
+  }
+  const sees = canSee(d, car, grid, boost);
 
   if (d.state === 'chase') {
     if (sees) {
@@ -147,7 +162,7 @@ export function updateDrone(d, car, grid, dt) {
     }
     const goal = sees ? car : d.lastSeen ?? car;
     d.facing = turnToward(d.facing, Math.atan2(goal.y - d.y, goal.x - d.x), DRONE.turnSpeed * 2 * dt);
-    flyTo(d, goal, DRONE.chaseSpeed, dt);
+    flyTo(d, goal, DRONE.chaseSpeed * boost, dt);
 
     const close = sees && Math.hypot(car.x - d.x, car.y - d.y) <= DRONE.catchRadius;
     d.glued = close ? d.glued + dt : Math.max(0, d.glued - dt);
@@ -165,8 +180,8 @@ export function updateDrone(d, car, grid, dt) {
 
   if (sees) {
     const dist = Math.hypot(car.x - d.x, car.y - d.y);
-    const closeness = 1 - dist / DRONE.range;
-    d.suspicion += (DRONE.fillMin + (DRONE.fillMax - DRONE.fillMin) * closeness) * dt;
+    const closeness = Math.max(0, 1 - dist / (DRONE.range * boost));
+    d.suspicion += (DRONE.fillMin + (DRONE.fillMax - DRONE.fillMin) * closeness) * boost * dt;
     d.state = 'suspicious';
     d.facing = turnToward(d.facing, Math.atan2(car.y - d.y, car.x - d.x), DRONE.turnSpeed * 1.5 * dt);
     if (d.suspicion >= 1) {
@@ -185,6 +200,32 @@ export function updateDrone(d, car, grid, dt) {
     return null;
   }
   followPath(d, dt);
+  return null;
+}
+
+/**
+ * A bolt hit the drone. A calm drone that gets shot knows exactly where you are.
+ * @param {Drone} d mutated
+ * @param {Vec} car
+ * @returns {DroneEvent | null}
+ */
+export function hitDrone(d, car) {
+  if (d.state === 'downed') return null;
+  d.hp--;
+  if (d.hp <= 0) {
+    d.state = 'downed';
+    d.downFor = DRONE.downTime;
+    d.glued = 0;
+    d.lastSeen = null;
+    return 'downed';
+  }
+  if (d.state !== 'chase') {
+    d.state = 'chase';
+    d.suspicion = 1;
+    d.lastSeen = { x: car.x, y: car.y };
+    d.unseenFor = 0;
+    return 'alarm';
+  }
   return null;
 }
 

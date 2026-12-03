@@ -2,6 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { loadZone, createZone, stepZone, heat } from '../src/core/zone.js';
+import { createDrone } from '../src/core/drone.js';
+import { alertLevel } from '../src/core/alert.js';
 
 const dir = new URL('../src/data/zones/', import.meta.url);
 const dt = 1 / 60;
@@ -105,9 +107,46 @@ describe('raid loop', () => {
   it('you cannot deliver with the police on your tail', () => {
     const z = createZone(loadZone(tinyMap({})));
     z.phase = 'returning';
-    z.drones.push({ id: 'x', x: 9999, y: 9999, facing: 0, path: [{ x: 9999, y: 9999 }, { x: 9998, y: 9999 }], loop: false, target: 1, dir: 1, state: 'chase', suspicion: 1, lastSeen: { x: 9999, y: 9999 }, unseenFor: 0, glued: 0 });
+    const far = createDrone('x', [{ x: 9999, y: 9999 }, { x: 9998, y: 9999 }], false);
+    far.state = 'chase';
+    far.lastSeen = { x: 9999, y: 9999 };
+    z.drones.push(far);
     const events = run(z, idle, 1);
     expect(events).not.toContain('delivered');
     expect(z.phase).toBe('returning');
+  });
+});
+
+describe('shooting and alert', () => {
+  /** A drone parked at the far end of the street, facing away from the garage so it can't see you. */
+  function streetWithDrone() {
+    const m = tinyMap();
+    m.layers[1].objects.push({ type: 'drone', name: 'cop', x: 240, y: 48, polyline: [{ x: 0, y: 0 }, { x: 1, y: 0 }] });
+    return createZone(loadZone(m));
+  }
+  const fire = { throttle: 0, steer: 0, handbrake: false, fire: true };
+
+  it('three hits knock a drone down and raise the alert', () => {
+    const z = streetWithDrone();
+    const events = run(z, fire, 90);
+    expect(events.filter((e) => e === 'hit')).toHaveLength(3);
+    expect(events).toContain('downed');
+    expect(z.drones[0].state).toBe('downed');
+    // the first hit also raised the alarm: 15 + 20
+    expect(z.alert.value).toBe(35);
+    expect(alertLevel(z.alert)).toBe(1);
+  });
+
+  it('a downed drone reboots on its own', () => {
+    const z = streetWithDrone();
+    run(z, fire, 90);
+    const later = run(z, idle, 60 * 7);
+    expect(later).toContain('rebooted');
+    expect(z.drones[0].hp).toBe(3);
+  });
+
+  it('getting caught keeps the alert: AXIOM remembers', () => {
+    const z = createZone(loadZone(tinyMap()), 60);
+    expect(alertLevel(z.alert)).toBe(3);
   });
 });
