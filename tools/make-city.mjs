@@ -1,0 +1,168 @@
+// Generates src/data/zones/neon-delta.json: a big open city laid out in code.
+// node tools/make-city.mjs > src/data/zones/neon-delta.json
+//
+// Ground kinds (layer "ground"): the car drives on everything except buildings and water.
+const ROAD = 0, BUILDING = 1, SIDEWALK = 2, GRASS = 3, WATER = 4, YARD = 5, PLAZA = 6, HOUSE = 7, SHED = 8, MIDRISE = 9;
+const SOLID = new Set([BUILDING, WATER, HOUSE, SHED, MIDRISE]);
+const W = 128, H = 96, T = 32;
+const g = new Array(W * H).fill(ROAD);
+const set = (x0, y0, x1, y1, v) => {
+  for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) g[y * W + x] = v;
+};
+const get = (x, y) => g[y * W + x];
+
+// Deterministic random so the map only changes when this file does.
+let seed = 20261206;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const between = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+
+// Outer wall of buildings; beyond it the renderer draws the far skyline.
+set(0, 0, W - 1, H - 1, BUILDING);
+// Ring road, 6 tiles wide, and two 6-tile avenues each way.
+set(2, 2, W - 3, H - 3, ROAD);
+const avenuesX = [[44, 49], [84, 89]];
+const avenuesY = [[36, 41], [62, 67]];
+const colsD = [[8, 43], [50, 83], [90, W - 9]];
+const rowsD = [[8, 35], [42, 61], [68, H - 9]];
+
+/** @type {{ x0: number, y0: number, x1: number, y1: number, style: string }[]} */
+const lots = [];
+
+/** A lot: 1 tile of sidewalk all round, then a building, or a house with a yard. */
+function lot(x0, y0, x1, y1, style) {
+  lots.push({ x0, y0, x1, y1, style });
+  set(x0, y0, x1, y1, SIDEWALK);
+  const ix0 = x0 + 1, iy0 = y0 + 1, ix1 = x1 - 1, iy1 = y1 - 1;
+  if (ix1 < ix0 || iy1 < iy0) return;
+  if (style === 'house') {
+    set(ix0, iy0, ix1, iy1, YARD);
+    // House in the middle of its yard, leaving yard on at least two sides.
+    const w = Math.max(1, Math.min(4, ix1 - ix0)), h = Math.max(1, Math.min(4, iy1 - iy0));
+    const hx = between(ix0, Math.max(ix0, ix1 - w + 1)), hy = between(iy0, Math.max(iy0, iy1 - h + 1));
+    set(hx, hy, hx + w - 1, hy + h - 1, HOUSE);
+  } else {
+    set(ix0, iy0, ix1, iy1, style === 'shed' ? SHED : style === 'block' ? MIDRISE : BUILDING);
+  }
+}
+
+/**
+ * Splits a district with streets until lots are small enough. Some splits are
+ * one-tile alleys: tight shortcuts that patrol cars hate.
+ */
+function split(x0, y0, x1, y1, maxLot, style, depth = 0) {
+  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+  const minLot = Math.max(4, Math.floor(maxLot / 2));
+  const vertical = w > h ? true : h > w ? false : rnd() < 0.5;
+  const span = vertical ? w : h;
+  const alley = style !== 'house' && rnd() < 0.35;
+  const street = alley ? 1 : style === 'house' ? 2 : 3;
+  if ((w <= maxLot && h <= maxLot) || span < minLot * 2 + street) return lot(x0, y0, x1, y1, style);
+  const at = minLot + Math.floor(rnd() * (span - street - minLot * 2 + 1));
+  if (vertical) {
+    split(x0, y0, x0 + at - 1, y1, maxLot, style, depth + 1);
+    set(x0 + at, y0, x0 + at + street - 1, y1, alley ? SIDEWALK : ROAD);
+    split(x0 + at + street, y0, x1, y1, maxLot, style, depth + 1);
+  } else {
+    split(x0, y0, x1, y0 + at - 1, maxLot, style, depth + 1);
+    set(x0, y0 + at, x1, y0 + at + street - 1, alley ? SIDEWALK : ROAD);
+    split(x0, y0 + at + street, x1, y1, maxLot, style, depth + 1);
+  }
+}
+
+const [A, B, C] = colsD;
+const [r1, r2, r3] = rowsD;
+// Row 1: downtown towers (big lots), more downtown, industrial (huge sheds).
+split(A[0], r1[0], A[1], r1[1], 11, 'tower');
+split(B[0], r1[0], B[1], r1[1], 12, 'tower');
+split(C[0], r1[0], C[1], r1[1], 16, 'shed');
+// Row 2: housing blocks, central plaza, mixed.
+split(A[0], r2[0], A[1], r2[1], 12, 'block');
+set(B[0], r2[0], B[1], r2[1], PLAZA);
+set(B[0] + 13, r2[0] + 7, B[0] + 20, r2[0] + 12, BUILDING); // monument / station in the middle
+lot(B[0] + 1, r2[0] + 1, B[0] + 7, r2[0] + 6, 'tower');
+lot(B[1] - 7, r2[1] - 6, B[1] - 1, r2[1] - 1, 'tower');
+split(C[0], r2[0], C[1], r2[1], 12, 'block');
+// Row 3: houses with yards, the park, the lake.
+split(A[0], r3[0], A[1], r3[1], 8, 'house');
+set(B[0], r3[0], B[1], r3[1], GRASS);
+set(B[0], r3[0] + 8, B[1], r3[0] + 9, SIDEWALK);           // park paths
+set(B[0] + 16, r3[0], B[0] + 17, r3[1], SIDEWALK);
+set(B[0] + 22, r3[0] + 12, B[0] + 30, r3[1] - 2, WATER);   // pond
+set(C[0], r3[0], C[1], r3[1], GRASS);
+set(C[0] + 2, r3[0] + 2, C[1] - 2, r3[1] - 2, WATER);      // lake
+set(C[0], r3[0] + 8, C[1], r3[0] + 10, ROAD);              // bridge across it (road over water)
+const bridge = { x0: C[0] + 2, y0: r3[0] + 8, x1: C[1] - 2, y1: r3[0] + 10 };
+
+// Wider throat where avenues meet the ring, so the map reads as open, not a box.
+for (const [x0, x1] of avenuesX) set(x0, 2, x1, H - 3, ROAD);
+for (const [y0, y1] of avenuesY) set(2, y0, W - 3, y1, ROAD);
+
+// Shops on the ground floor of buildings that face a road. The side facing the
+// widest road wins, so restaurants line the avenues.
+const roadRun = (x, y, dx, dy) => {
+  let n = 0;
+  while (x >= 0 && y >= 0 && x < W && y < H && get(x, y) === ROAD) { n++; x += dx; y += dy; }
+  return n;
+};
+const facing = (l) => {
+  const mx = Math.floor((l.x0 + l.x1) / 2), my = Math.floor((l.y0 + l.y1) / 2);
+  const sides = [
+    ['north', roadRun(mx, l.y0 - 1, 0, -1)],
+    ['south', roadRun(mx, l.y1 + 1, 0, 1)],
+    ['west', roadRun(l.x0 - 1, my, -1, 0)],
+    ['east', roadRun(l.x1 + 1, my, 1, 0)],
+  ].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  return sides[0]?.[0];
+};
+const shopKinds = ['club', 'ramen', 'italian', 'bar', 'ramen', 'bar', 'italian', 'bar', 'ramen', 'bar', 'noodle', 'arcade'];
+const candidates = lots
+  .filter((l) => (l.style === 'block' || l.style === 'tower') && l.x1 - l.x0 >= 4 && l.y1 - l.y0 >= 4 && facing(l))
+  .map((l) => ({ l, k: rnd() }))
+  .sort((a, b) => a.k - b.k)
+  .map(({ l }) => l);
+// The club wants a big lot with room for the queue outside.
+candidates.sort((a, b) => (shopKinds[0] === 'club' ? (b.x1 - b.x0) * (b.y1 - b.y0) - (a.x1 - a.x0) * (a.y1 - a.y0) : 0));
+const club = candidates.shift();
+const rest = candidates.filter((_, i) => i % 2 === 0);
+const shops = [club, ...rest].slice(0, shopKinds.length).map((l, i) => ({ kind: shopKinds[i], l, side: facing(l) }));
+
+const walls = g.map((k) => (SOLID.has(k) ? 1 : 0));
+const ctr = (t) => t * T + T / 2;
+const poly = (pts) => pts.map(([x, y]) => ({ x: (x - pts[0][0]) * T, y: (y - pts[0][1]) * T }));
+const obj = (id, name, type, x, y, extra = {}) => ({ id, name, type, x, y, width: 0, height: 0, rotation: 0, visible: true, ...extra });
+// Drones patrol the avenues and the ring, where their routes never cross a building.
+const drones = [
+  [[46, 4], [46, 64], [86, 64], [86, 4]],
+  [[4, 38], [124, 38]],
+  [[4, 4], [4, 92], [124, 92], [124, 4]],
+  [[58, 44], [58, 90]],
+];
+const map = {
+  type: 'map', version: '1.10', tiledversion: '1.11.0', orientation: 'orthogonal', renderorder: 'right-down',
+  width: W, height: H, tilewidth: T, tileheight: T, infinite: false, nextlayerid: 4, nextobjectid: 100,
+  properties: [
+    { name: 'title', type: 'string', value: 'Neon Delta' },
+    { name: 'bridge', type: 'string', value: [bridge.x0, bridge.y0, bridge.x1, bridge.y1].join(',') },
+  ],
+  layers: [
+    { id: 1, name: 'walls', type: 'tilelayer', width: W, height: H, x: 0, y: 0, opacity: 1, visible: true, data: walls },
+    { id: 2, name: 'ground', type: 'tilelayer', width: W, height: H, x: 0, y: 0, opacity: 1, visible: true, data: g },
+    { id: 3, name: 'entities', type: 'objectgroup', draworder: 'topdown', x: 0, y: 0, opacity: 1, visible: true, objects: [
+      obj(1, 'garage', 'spawn', ctr(10), ctr(4), { point: true, properties: [{ name: 'angle', type: 'float', value: 0 }] }),
+      obj(2, 'node', 'node', ctr(66), ctr(39), { point: true }),
+      ...shops.map((sh, i) => obj(10 + drones.length + i, sh.kind, 'shop', sh.l.x0 * T, sh.l.y0 * T, {
+        width: (sh.l.x1 - sh.l.x0 + 1) * T, height: (sh.l.y1 - sh.l.y0 + 1) * T,
+        properties: [{ name: 'facing', type: 'string', value: sh.side }],
+      })),
+      ...drones.map((d, i) => obj(3 + i, `drone-${i + 1}`, 'drone', ctr(d[0][0]), ctr(d[0][1]), d.length > 2 && i !== 1 && i !== 3 ? { polygon: poly(d) } : { polyline: poly(d) })),
+    ] },
+  ],
+  tilesets: [{ firstgid: 1, name: 'walls', tilewidth: T, tileheight: T, tilecount: 1, columns: 1, margin: 0, spacing: 0, image: 'walls.png', imagewidth: 32, imageheight: 32 }],
+};
+const rows = (data) => '[\n' + Array.from({ length: H }, (_, y) => '  ' + data.slice(y * W, y * W + W).join(',')).join(',\n') + '\n ]';
+let n = 0;
+const json = JSON.stringify(map, null, 1).replace(/"data": \[[\s\S]*?\]/g, () => '"data": ' + rows(n++ === 0 ? walls : g));
+process.stdout.write(json + '\n');
+process.stderr.write(shops.map((sh) => `${sh.kind} ${sh.l.x0},${sh.l.y0}-${sh.l.x1},${sh.l.y1} ${sh.side}`).join('\n') + '\n');
+const ch = ['.', '#', ':', '"', '~', ',', '+', 'h', 's', 'm'];
+for (let y = 0; y < H; y++) process.stderr.write(g.slice(y * W, y * W + W).map((v) => ch[v]).join('') + '\n');
