@@ -71,6 +71,20 @@ export function createAudio() {
     crash: (/** @type {number} */ strength) => blip(120, 0.3, 'triangle', Math.min(0.3, strength / 800)),
     alarm: () => blip(700, 0.4, 'sawtooth', 0.06),
     downed: () => blip(300, 0.5, 'square', 0.08),
+    /** Cartoon spring for a robot sent flying. */
+    boing: () => {
+      if (!ctx) return;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(220, ctx.currentTime);
+      o.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.25);
+      g.gain.setValueAtTime(0.12, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
+      o.connect(g).connect(ctx.destination);
+      o.start();
+      o.stop(ctx.currentTime + 0.35);
+    },
     boom: () => {
       blip(90, 0.9, 'sawtooth', 0.2);
       blip(55, 1.2, 'triangle', 0.25);

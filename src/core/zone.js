@@ -5,14 +5,25 @@ import { createGrid, isSolidAt, hasLineOfSight } from './grid.js';
 /** @typedef {import('./grid.js').Vec} Vec */
 
 /**
+ * What each tile is made of. Buildings of any type and water block the car; the rest
+ * is for the renderer (and later for pedestrians, who stay on sidewalks).
+ * "building" is a downtown tower; houses, sheds and mid-rise blocks look different.
+ */
+export const GROUND = Object.freeze({ road: 0, building: 1, sidewalk: 2, grass: 3, water: 4, yard: 5, plaza: 6, house: 7, shed: 8, midrise: 9 });
+const BLOCKING = new Set(/** @type {number[]} */ ([GROUND.building, GROUND.water, GROUND.house, GROUND.shed, GROUND.midrise]));
+export const isBuilding = (/** @type {number} */ k) => BLOCKING.has(k) && k !== GROUND.water;
+
+/**
  * Zone definition: plain data parsed from a Tiled map. No rendering, no state.
  * The game rules that run on top of it live in escape.js.
- * @typedef {{ title: string, grid: Grid, spawn: Vec & { angle: number }, node: Vec, drones: { id: string, path: Vec[], loop: boolean }[] }} ZoneDef
+ * Shops are decoration: a lot (tile rect, inclusive, sidewalk included) and the side its door faces.
+ * @typedef {{ kind: string, x0: number, y0: number, x1: number, y1: number, facing: 'north' | 'south' | 'east' | 'west' }} Shop
+ * @typedef {{ title: string, grid: Grid, ground: Uint8Array, spawn: Vec & { angle: number }, node: Vec, drones: { id: string, path: Vec[], loop: boolean }[], shops: Shop[] }} ZoneDef
  */
 
 /**
  * Minimal subset of the Tiled JSON format we rely on.
- * @typedef {{ name?: string, type?: string, class?: string, x: number, y: number, polygon?: Vec[], polyline?: Vec[], properties?: { name: string, value: unknown }[] }} TiledObject
+ * @typedef {{ name?: string, type?: string, class?: string, x: number, y: number, width?: number, height?: number, polygon?: Vec[], polyline?: Vec[], properties?: { name: string, value: unknown }[] }} TiledObject
  * @typedef {{ name: string, type: string, data?: number[], objects?: TiledObject[] }} TiledLayer
  * @typedef {{ width: number, height: number, tilewidth: number, tileheight: number, layers: TiledLayer[], properties?: { name: string, value: unknown }[] }} TiledMap
  */
@@ -34,6 +45,14 @@ export function loadZone(map) {
   if (errors.length) throw new Error(`invalid zone: ${errors.join('; ')}`);
 
   const grid = createGrid(map.width, map.height, map.tilewidth, /** @type {number[]} */ (walls?.data));
+  // Optional "ground" layer; without it everything that isn't a wall is road.
+  const groundLayer = map.layers.find((l) => l.name === 'ground' && l.type === 'tilelayer');
+  const ground = Uint8Array.from(groundLayer?.data ?? grid.solid);
+  if (ground.length !== grid.solid.length) errors.push('"ground" layer has the wrong size');
+  ground.forEach((k, i) => {
+    const blocks = BLOCKING.has(k);
+    if (blocks !== Boolean(grid.solid[i])) errors.push(`tile ${i % map.width},${Math.floor(i / map.width)}: ground and walls disagree`);
+  });
   const objects = /** @type {TiledObject[]} */ (entities?.objects);
   const kind = (/** @type {TiledObject} */ o) => o.class ?? o.type ?? '';
   const spawns = objects.filter((o) => kind(o) === 'spawn');
@@ -68,11 +87,20 @@ export function loadZone(map) {
     return { id, path, loop: Boolean(o.polygon) };
   });
 
+  const t = map.tilewidth;
+  /** @type {Shop[]} */
+  const shops = objects.filter((o) => kind(o) === 'shop').map((o) => {
+    const facing = String(o.properties?.find((p) => p.name === 'facing')?.value ?? 'south');
+    if (!['north', 'south', 'east', 'west'].includes(facing)) errors.push(`shop "${o.name}" faces "${facing}"`);
+    const x0 = Math.round(o.x / t), y0 = Math.round(o.y / t);
+    return { kind: o.name || 'shop', x0, y0, x1: x0 + Math.round((o.width ?? t) / t) - 1, y1: y0 + Math.round((o.height ?? t) / t) - 1, facing: /** @type {Shop['facing']} */ (facing) };
+  });
+
   if (!errors.length && !isReachable(grid, spawns[0], nodes[0])) errors.push('node is not reachable from spawn');
   if (errors.length) throw new Error(`invalid zone: ${errors.join('; ')}`);
   const title = String(map.properties?.find((p) => p.name === 'title')?.value ?? 'Zona');
   const angleDeg = Number(spawns[0].properties?.find((p) => p.name === 'angle')?.value ?? 0);
-  return { title, grid, spawn: { x: spawns[0].x, y: spawns[0].y, angle: (angleDeg * Math.PI) / 180 }, node: { x: nodes[0].x, y: nodes[0].y }, drones };
+  return { title, grid, ground, spawn: { x: spawns[0].x, y: spawns[0].y, angle: (angleDeg * Math.PI) / 180 }, node: { x: nodes[0].x, y: nodes[0].y }, drones, shops };
 }
 
 /**

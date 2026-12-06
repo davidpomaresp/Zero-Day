@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { loadZone } from '../core/zone.js';
+import { loadZone, isBuilding } from '../core/zone.js';
 import { createEscape, stepEscape, wantedLevel, activeCops } from '../core/escape.js';
 import { createClock, advance } from '../core/clock.js';
 import { droneBoost } from '../core/alert.js';
@@ -24,10 +24,10 @@ import zoneMap from '../data/zones/neon-delta.json';
 // Three.js only draws, plays sound and reads keys. Every rule lives in src/core.
 const def = loadZone(/** @type {any} */ (zoneMap));
 const params = new URLSearchParams(location.search);
-// ?capture plays a fixed seed so recordings and tests are repeatable; ?solo empties the city of police.
+// ?capture plays a fixed seed so recordings and tests are repeatable; ?solo empties the city (no police, no traffic).
 const capture = params.has('capture');
 const police = !params.has('solo');
-const newRun = () => createEscape(def, { seed: capture ? 1 : (Math.random() * 2 ** 31) | 0, police });
+const newRun = () => createEscape(def, { seed: capture ? 1 : (Math.random() * 2 ** 31) | 0, police, traffic: police });
 let run = newRun();
 
 const BEST_KEY = 'zero-day.best';
@@ -64,10 +64,12 @@ composer.addPass(new OutputPass());
 const lens = new ShaderPass(LensShader);
 composer.addPass(lens);
 
-const city = buildCity(scene, def.grid);
+const city = buildCity(scene, def);
 const rain = createRain(scene);
 const actors = createActors(scene, run);
-const chase = createChaseCamera(camera, def.grid);
+// The camera may float over water but never into a building.
+const camGrid = { ...def.grid, solid: Uint8Array.from(def.ground, (k) => (isBuilding(k) ? 1 : 0)) };
+const chase = createChaseCamera(camera, camGrid);
 const input = createInput();
 const hud = createHud();
 const audio = createAudio();
@@ -117,6 +119,15 @@ function onEvent(e) {
       hud.toast(`PATRULLA FUERA<small>+${250 * (1 + wantedLevel(run))}</small>`, 1.2);
       break;
     }
+    case 'crunch':
+      chase.kick(Math.min(0.7, e.speed / 300));
+      actors.burst(c.x, c.y, 0.8, C.amber, 20);
+      audio.crash(e.speed);
+      break;
+    case 'walkerHit':
+      actors.burst(c.x, c.y, 1, C.ghost, 14);
+      audio.boing();
+      break;
     case 'takedown':
       hud.toast('¡EMBESTIDA!', 1.2);
       break;
@@ -218,6 +229,10 @@ if (!capture) requestAnimationFrame(frame);
         for (let t = 0; t < seconds; t += clock.step) stepEscape(run, ctl, clock.step).forEach(onEvent);
       }
     : undefined,
+  /** Moves the car, for recording shots of a given spot. */
+  place: capture
+    ? (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ angle) => Object.assign(run.car, { x, y, angle, vx: 0, vy: 0 })
+    : undefined,
   snapshot: () => ({
     phase: run.phase,
     time: run.time,
@@ -228,5 +243,7 @@ if (!capture) requestAnimationFrame(frame);
     bolts: run.weapon.bolts.length,
     car: { x: run.car.x, y: run.car.y, angle: run.car.angle, speed: speedOf(run.car) },
     police: run.cops.map((k) => ({ x: k.car.x, y: k.car.y, state: k.state })),
+    traffic: { cars: run.civs.length, walkers: run.walkers.length },
+    nearestWalker: Math.min(Infinity, ...run.walkers.map((w) => Math.hypot(w.x - run.car.x, w.y - run.car.y))),
   }),
 };

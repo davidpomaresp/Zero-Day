@@ -6,6 +6,7 @@ import { createWeapon, updateTrigger, updateBolts } from './weapon.js';
 import { createAlert, raiseAlert, alertLevel, droneBoost } from './alert.js';
 import { distanceField, tileIndex } from './flow.js';
 import { createCop, copControls, updateCop, hitCop, COP } from './cop.js';
+import { createTrafficMap, createCiv, createWalker, updateCiv, updateWalker, wreckCiv, spawnTile, TRAFFIC } from './traffic.js';
 
 /** @typedef {import('./zone.js').ZoneDef} ZoneDef */
 /** @typedef {import('./car.js').Car} Car */
@@ -33,6 +34,9 @@ export const ESCAPE = Object.freeze({
   wallDamage: 0.07,
   wallSafe: 110,
   droneZap: 8,
+  heatPerWalker: 4,             // five robots run over = one more star; one by accident barely shows
+  heatPerCrash: 2,              // smashing into a civilian car hard
+  civDamage: 0.5,               // civilian cars are softer than patrol cars
   repairDelay: 4,               // seconds without a scratch before the chassis starts to self-repair
   repairRate: 3,                // hp per second
   pinRadius: 46,
@@ -48,21 +52,27 @@ export const ESCAPE = Object.freeze({
  *   weapon: import('./weapon.js').Weapon, wanted: import('./alert.js').Alert,
  *   phase: EscapePhase, time: number, score: number, wrecks: number,
  *   spawnIn: number, pinned: number, calm: number, nextId: number, seed: number,
- *   field: import('./flow.js').Field, fieldTile: number, police: boolean
+ *   field: import('./flow.js').Field, fieldTile: number, police: boolean,
+ *   traffic: import('./traffic.js').TrafficMap | null, civs: import('./traffic.js').Civ[], walkers: import('./traffic.js').Walker[]
  * }} Escape
  *
  * @typedef {{ type: 'crash', speed: number } | { type: 'shot' } | { type: 'ram', speed: number, by: string }
  *   | { type: 'hit' | 'wrecked' | 'spawned' | 'takedown', by: string }
  *   | { type: 'droneHit' | 'droneDown' | 'zap' | 'alarm', by: string }
- *   | { type: 'level', level: number } | { type: 'busted' } | { type: 'destroyed' }} EscapeEvent
+ *   | { type: 'level', level: number } | { type: 'busted' } | { type: 'destroyed' }
+ *   | { type: 'crunch', speed: number, by: string } | { type: 'walkerHit' | 'dodged', by: string }} EscapeEvent
  */
+
+/** Lane rules are worked out once per map. @type {WeakMap<ZoneDef, import('./traffic.js').TrafficMap>} */
+const trafficMaps = new WeakMap();
 
 /**
  * @param {ZoneDef} def
- * @param {{ seed?: number, police?: boolean }} [opts] police: false gives an empty city, for driving tests
+ * @param {{ seed?: number, police?: boolean, traffic?: boolean }} [opts] police / traffic: false empties the city, for driving tests
  * @returns {Escape}
  */
-export function createEscape(def, { seed = 1, police = true } = {}) {
+export function createEscape(def, { seed = 1, police = true, traffic = true } = {}) {
+  if (traffic && !trafficMaps.has(def)) trafficMaps.set(def, createTrafficMap(def));
   const car = createCar(def.spawn.x, def.spawn.y, def.spawn.angle);
   return {
     def,
@@ -84,6 +94,9 @@ export function createEscape(def, { seed = 1, police = true } = {}) {
     field: distanceField(def.grid, car),
     fieldTile: tileIndex(def.grid, car.x, car.y),
     police,
+    traffic: traffic ? /** @type {import('./traffic.js').TrafficMap} */ (trafficMaps.get(def)) : null,
+    civs: [],
+    walkers: [],
   };
 }
 
@@ -242,6 +255,8 @@ export function stepEscape(e, ctl, dt) {
     for (let j = i + 1; j < e.cops.length; j++) collideCars(cop.car, e.cops[j].car, grid);
   }
 
+  if (e.traffic) stepTraffic(e, e.traffic, events, dt);
+
   const boost = droneBoost(e.wanted);
   for (const d of e.drones) {
     const ev = updateDrone(d, e.car, grid, dt, boost);
@@ -288,4 +303,61 @@ function wreck(e, cop, events) {
   e.wrecks++;
   e.score += ESCAPE.score.wreck * (1 + wantedLevel(e));
   raiseAlert(e.wanted, ESCAPE.heatPerWreck);
+}
+
+/**
+ * Civilian cars and pedestrians: move them, crash them, keep a crowd around the player.
+ * @param {Escape} e
+ * @param {import('./traffic.js').TrafficMap} m
+ * @param {EscapeEvent[]} events
+ * @param {number} dt
+ */
+function stepTraffic(e, m, events, dt) {
+  const { grid } = e.def;
+  const rnd = () => random(e);
+  const obstacles = [e.car, ...e.cops.map((c) => c.car), ...e.civs.map((v) => v.car)];
+  e.civs = e.civs.filter((v) => updateCiv(v, m, grid, obstacles, rnd, dt));
+
+  for (const v of e.civs) {
+    const closing = collideCars(e.car, v.car, grid);
+    if (closing > 40) {
+      const fresh = v.state === 'drive';
+      wreckCiv(v);
+      if (fresh) {
+        events.push({ type: 'crunch', speed: closing, by: v.id });
+        damage(e, (closing - ESCAPE.ramSafe) * ESCAPE.ramDamage * ESCAPE.civDamage, events);
+        if (closing > 120 && e.police) raiseAlert(e.wanted, ESCAPE.heatPerCrash);
+      }
+    }
+    // Patrol cars plough through traffic too.
+    for (const cop of e.cops) if (collideCars(cop.car, v.car, grid) > 60) wreckCiv(v);
+  }
+  for (let i = 0; i < e.civs.length; i++) {
+    for (let j = i + 1; j < e.civs.length; j++) collideCars(e.civs[i].car, e.civs[j].car, grid);
+  }
+
+  e.walkers = e.walkers.filter((w) => {
+    const r = updateWalker(w, m, e.car, rnd, dt);
+    if (r === 'hit') {
+      events.push({ type: 'walkerHit', by: w.id });
+      if (e.police) raiseAlert(e.wanted, ESCAPE.heatPerWalker);
+    }
+    if (r === 'dodged') events.push({ type: 'dodged', by: w.id });
+    return r !== 'gone';
+  });
+
+  // Keep the street busy around the player: drop what's far, add one of each per step.
+  const far = TRAFFIC.despawn * m.tile;
+  const near = (/** @type {{ x: number, y: number }} */ p) => Math.hypot(p.x - e.car.x, p.y - e.car.y) < far;
+  e.civs = e.civs.filter((v) => near(v.car));
+  e.walkers = e.walkers.filter((w) => near(w));
+  if (e.civs.length < TRAFFIC.cars) {
+    const i = spawnTile(m, e.car, (k) => m.road[k] === 1, rnd, obstacles);
+    const v = i >= 0 ? createCiv(m, i, `civ${e.nextId++}`, rnd) : null;
+    if (v) e.civs.push(v);
+  }
+  if (e.walkers.length < TRAFFIC.walkers) {
+    const i = spawnTile(m, e.car, (k) => m.walk[k] === 1, rnd, e.walkers.slice(-8), TRAFFIC.walkerNear);
+    if (i >= 0) e.walkers.push(createWalker(m, i, `bot${e.nextId++}`, rnd));
+  }
 }

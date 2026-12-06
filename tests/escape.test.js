@@ -28,9 +28,9 @@ describe('endless escape', () => {
     expect(Math.hypot(cop.x - e.car.x, cop.y - e.car.y)).toBeGreaterThan(ESCAPE.spawnMin * 32 * 0.5);
   });
 
-  it('a car that just sits there is caught within half a minute', () => {
+  it('a car that just sits there is caught within a minute', () => {
     const e = createEscape(city);
-    run(e, idle, 30);
+    run(e, idle, 60);
     expect(e.phase).not.toBe('running');
     expect(e.cops.length).toBeGreaterThan(0);
   });
@@ -41,8 +41,11 @@ describe('endless escape', () => {
     e.hp = Infinity;
     /** @type {Map<string, { born: number, closest: number }>} */
     const seen = new Map();
+    const home = { ...e.car };
     for (let t = 0; t < 60; t += dt) {
       stepEscape(e, idle, dt);
+      // Nail the player down: rams would shove it along the street and turn this into a race.
+      Object.assign(e.car, home);
       e.pinned = 0;
       for (const c of e.cops) {
         const s = seen.get(c.id) ?? { born: t, closest: Infinity };

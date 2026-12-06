@@ -40,9 +40,9 @@ test('boots, drives and the city walls stop the car', async ({ page }) => {
   await hold(page, 'ArrowUp', 1);
   expect((await snapshot(page)).car.x).toBeGreaterThan(start.car.x + 150);
 
-  // The west wall is behind the garage: reversing for long enough must end flush against it, never inside.
+  // The west edge of the city (two tiles of buildings) is behind the start: reversing must end flush against it, never inside.
   await hold(page, 'ArrowDown', 6);
-  expect((await snapshot(page)).car.x).toBeCloseTo(32 + 10, 0);
+  expect((await snapshot(page)).car.x).toBeCloseTo(2 * 32 + 10, 0);
 
   await page.keyboard.down('x');
   await page.evaluate(() => /** @type {any} */ (window).zeroDay.simulate(0.05));
