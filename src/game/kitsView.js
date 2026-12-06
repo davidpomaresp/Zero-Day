@@ -29,8 +29,8 @@ export function createKitsView(scene, kits) {
     new THREE.MeshBasicMaterial({ color: GREEN, toneMapped: false }),
     n,
   );
-  const beamMat = new THREE.MeshBasicMaterial({ color: GREEN, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-  const beam = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.9, 30, 10, 1, true).translate(0, 15, 0), beamMat, n);
+  const beamMat = new THREE.MeshBasicMaterial({ color: GREEN, transparent: true, opacity: 0.1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const beam = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3, 0.6, 30, 10, 1, true).translate(0, 15, 0), beamMat, n);
   const ring = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2).translate(0, 0.05, 0),
     new THREE.MeshBasicMaterial({ color: GREEN, map: radialGlow(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),

@@ -158,7 +158,9 @@ export function buildBuildings(scene, def, tile) {
     rims[rim].push(x0, y, z0, x1, y, z0, x1, y, z0, x1, y, z1, x1, y, z1, x0, y, z1, x0, y, z1, x0, y, z0);
   };
 
-  const blocks = findBlocks(def);
+  // Landmarks bring their own buildings.
+  const inLandmark = (/** @type {Block} */ b) => def.landmarks.some((l) => b.x0 >= l.x0 && b.x1 <= l.x1 && b.y0 >= l.y0 && b.y1 <= l.y1);
+  const blocks = findBlocks(def).filter((b) => !inLandmark(b));
   for (const b of blocks) {
     const seed = b.x0 * 977 + b.y0 * 131 + b.kind;
     const w = (b.x1 - b.x0 + 1) * tile, d = (b.y1 - b.y0 + 1) * tile;

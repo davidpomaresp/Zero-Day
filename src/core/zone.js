@@ -19,7 +19,7 @@ export const isBuilding = (/** @type {number} */ k) => BLOCKING.has(k) && k !== 
  * Shops are decoration: a lot (tile rect, inclusive, sidewalk included) and the side its door faces.
  * @typedef {{ x0: number, y0: number, x1: number, y1: number }} Rect
  * @typedef {{ kind: string, x0: number, y0: number, x1: number, y1: number, facing: 'north' | 'south' | 'east' | 'west' }} Shop
- * @typedef {{ title: string, grid: Grid, ground: Uint8Array, spawn: Vec & { angle: number }, node: Vec, drones: { id: string, path: Vec[], loop: boolean }[], shops: Shop[], tunnels: Rect[], cover: Uint8Array }} ZoneDef
+ * @typedef {{ title: string, grid: Grid, ground: Uint8Array, spawn: Vec & { angle: number }, node: Vec, drones: { id: string, path: Vec[], loop: boolean }[], shops: Shop[], landmarks: Shop[], tunnels: Rect[], cover: Uint8Array }} ZoneDef
  */
 
 /**
@@ -89,13 +89,15 @@ export function loadZone(map) {
   });
 
   const t = map.tilewidth;
-  /** @type {Shop[]} */
-  const shops = objects.filter((o) => kind(o) === 'shop').map((o) => {
+  /** A building front: shops and landmarks, a lot plus the side it faces. @param {string} type @returns {Shop[]} */
+  const fronts = (type) => objects.filter((o) => kind(o) === type).map((o) => {
     const facing = String(o.properties?.find((p) => p.name === 'facing')?.value ?? 'south');
-    if (!['north', 'south', 'east', 'west'].includes(facing)) errors.push(`shop "${o.name}" faces "${facing}"`);
+    if (!['north', 'south', 'east', 'west'].includes(facing)) errors.push(`${type} "${o.name}" faces "${facing}"`);
     const x0 = Math.round(o.x / t), y0 = Math.round(o.y / t);
-    return { kind: o.name || 'shop', x0, y0, x1: x0 + Math.round((o.width ?? t) / t) - 1, y1: y0 + Math.round((o.height ?? t) / t) - 1, facing: /** @type {Shop['facing']} */ (facing) };
+    return { kind: o.name || type, x0, y0, x1: x0 + Math.round((o.width ?? t) / t) - 1, y1: y0 + Math.round((o.height ?? t) / t) - 1, facing: /** @type {Shop['facing']} */ (facing) };
   });
+  const shops = fronts('shop');
+  const landmarks = fronts('landmark');
 
   if (!errors.length && !isReachable(grid, spawns[0], nodes[0])) errors.push('node is not reachable from spawn');
   if (errors.length) throw new Error(`invalid zone: ${errors.join('; ')}`);
@@ -117,7 +119,7 @@ export function loadZone(map) {
   }
   const title = String(map.properties?.find((p) => p.name === 'title')?.value ?? 'Zona');
   const angleDeg = Number(spawns[0].properties?.find((p) => p.name === 'angle')?.value ?? 0);
-  return { title, grid, ground, spawn: { x: spawns[0].x, y: spawns[0].y, angle: (angleDeg * Math.PI) / 180 }, node: { x: nodes[0].x, y: nodes[0].y }, drones, shops, tunnels, cover };
+  return { title, grid, ground, spawn: { x: spawns[0].x, y: spawns[0].y, angle: (angleDeg * Math.PI) / 180 }, node: { x: nodes[0].x, y: nodes[0].y }, drones, shops, landmarks, tunnels, cover };
 }
 
 /**
