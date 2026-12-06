@@ -4,7 +4,7 @@ Un arcade de persecuciones en 3D en una ciudad futurista controlada por una IA, 
 
 El modo de juego es una huida sin fin: aguantas todo lo que puedas mientras suben las estrellas de busca y captura y llegan más patrullas, cada vez más rápidas.
 
-La ciudad, Neon Delta, tiene una autopista de circunvalación, avenidas de seis carriles, un centro de rascacielos, bloques de pisos, una zona de casas con jardín, naves industriales, una plaza, un parque y un lago con puente. Por las calles hay un ramen, un italiano, varios bares y una discoteca con cola de robots en la puerta.
+La ciudad, Neon Delta, tiene una autopista de circunvalación, avenidas de seis carriles, un centro de rascacielos, bloques de pisos, una zona de casas con jardín, naves industriales, una plaza, un parque y un lago con puente. Por las calles hay un ramen, un italiano, varios bares y una discoteca con cola de robots en la puerta, y sitios para orientarse: el hospital, la comisaría central de AXIOM, un hotel, un cine, un súper, un gimnasio, un templo y una electrolinera.
 
 ![Persecución](docs/persecucion.gif)
 
@@ -20,6 +20,8 @@ Los puntos suben cada segundo que sigues libre, y más rápido cuantas más estr
 Las patrullas te embisten y cada golpe quita chasis. Tres disparos dejan una fuera de juego, y si la embistes tú de frente y a fondo también. Por encima vuelan drones que te persiguen y te dan descargas si se te pegan. La partida acaba si te quedas sin chasis o si te paras con dos patrullas encima unos segundos. El récord se guarda en el navegador.
 
 Puedes salirte de la carretera: las farolas, las vallas de los jardines, los bancos y las papeleras salen volando y apenas te frenan. Dos tramos de avenida van cubiertos, como túneles: dentro los drones te pierden de vista y las estrellas dejan de subir, pero los coches patrulla te siguen igual. La ciudad tiene ciclo de día y noche, aunque casi siempre es de noche.
+
+Repartidos por las aceras hay kits de reparación: una cruz verde con un haz de luz que se ve desde lejos. Si vas tocado y pasas por encima, recuperas chasis; el kit tarda un rato en volver a aparecer.
 
 ## Arrancarlo
 
@@ -42,6 +44,7 @@ Lo que más me gusta de la arquitectura es que el juego se simula en 2D aunque s
 - [`src/core/drone.js`](src/core/drone.js): máquina de estados de los drones (patrulla, sospecha, persecución, derribado).
 - [`src/core/alert.js`](src/core/alert.js): el nivel de busca y captura.
 - [`src/core/props.js`](src/core/props.js): el mobiliario urbano que se rompe. Lo guardo repartido por casillas, así cada coche solo mira los objetos de su casilla y las de al lado, no los 500 del mapa.
+- [`src/core/pickups.js`](src/core/pickups.js): los kits de reparación. Hay uno como mucho por cada trozo de 12×12 casillas, siempre en el mismo sitio, para que acabes aprendiéndote dónde están.
 - [`src/core/daylight.js`](src/core/daylight.js): la hora del día como una función pura del tiempo. El render solo la traduce a cielo, niebla, luces y cuánto brillan las ventanas.
 - [`tools/make-city.mjs`](tools/make-city.mjs): el mapa está hecho a mano, pero en código: coloco las avenidas y los distritos y el script reparte las parcelas, los callejones y las tiendas. Siempre sale la misma ciudad. Lo prefiero a dibujarlo casilla a casilla en Tiled porque cambiar el ancho de una avenida es cambiar un número.
 - Los edificios se dibujan fusionados en unas pocas mallas, una por tipo de fachada. Una ciudad cuatro veces más grande cuesta casi lo mismo de dibujar.

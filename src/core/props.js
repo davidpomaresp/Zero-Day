@@ -15,12 +15,15 @@ export const PROPS = Object.freeze({
   fence: { radius: 10, drag: 0.05, lift: 90 },
   bench: { radius: 9, drag: 0.08, lift: 110 },
   bin: { radius: 6, drag: 0.03, lift: 160 },
+  stall: { radius: 14, drag: 0.18, lift: 90 },    // street food stall
+  scooter: { radius: 7, drag: 0.04, lift: 170 },  // parked hover scooter
+  planter: { radius: 7, drag: 0.06, lift: 120 },  // pot with a glowing plant
   minSpeed: 25,
   downTime: 8,   // knocked props lie there this long, then get tidied away
 });
 
 /**
- * @typedef {'lamp' | 'fence' | 'bench' | 'bin'} PropKind
+ * @typedef {'lamp' | 'fence' | 'bench' | 'bin' | 'stall' | 'scooter' | 'planter'} PropKind
  * @typedef {{ id: number, kind: PropKind, x: number, y: number, angle: number, color: number,
  *   state: 'stand' | 'flying' | 'down' | 'gone', z: number, vx: number, vy: number, vz: number, spin: number, timer: number }} Prop
  * @typedef {{ list: Prop[], buckets: Map<number, Prop[]>, cols: number, tile: number, moving: Set<Prop> }} Props
@@ -52,11 +55,18 @@ export function createProps(def) {
           add('lamp', (x + 0.5 + road[0] * 0.35) * tile, (y + 0.5 + road[1] * 0.35) * tile, Math.atan2(road[1], road[0]), Math.floor(mix(x, y) * 3));
         } else if (road && mix(x, y * 3) < 0.06) {
           add('bin', (x + 0.5 + road[0] * 0.2) * tile, (y + 0.5 + road[1] * 0.2) * tile, 0);
+        } else if (road && mix(x * 7, y) < 0.05) {
+          add('scooter', (x + 0.5 + road[0] * 0.15) * tile, (y + 0.5 + road[1] * 0.15) * tile, Math.atan2(road[0], road[1]), Math.floor(mix(y, x * 3) * 4));
         } else if (!road && mix(x * 5, y) < 0.04) {
           add('bench', (x + 0.5) * tile, (y + 0.5) * tile, mix(y, x) > 0.5 ? 0 : Math.PI / 2);
+        } else if (!road && mix(x, y * 13) < 0.05) {
+          add('planter', (x + 0.5) * tile, (y + 0.5) * tile, 0, Math.floor(mix(y * 5, x) * 4));
         }
-      } else if (k === GROUND.plaza && mix(x, y * 7) < 0.03) {
-        add('bench', (x + 0.5) * tile, (y + 0.5) * tile, mix(y, x) > 0.5 ? 0 : Math.PI / 2);
+      } else if (k === GROUND.plaza) {
+        const r = mix(x, y * 7);
+        if (r < 0.03) add('bench', (x + 0.5) * tile, (y + 0.5) * tile, mix(y, x) > 0.5 ? 0 : Math.PI / 2);
+        else if (r < 0.06) add('stall', (x + 0.5) * tile, (y + 0.5) * tile, Math.floor(mix(y, x * 9) * 4) * (Math.PI / 2), Math.floor(mix(x * 9, y) * 4));
+        else if (r < 0.075) add('planter', (x + 0.5) * tile, (y + 0.5) * tile, 0, Math.floor(mix(y * 5, x) * 4));
       } else if (k === GROUND.yard) {
         // Low fence on every yard edge that faces the street side.
         for (const [dx, dy] of dirs) {
