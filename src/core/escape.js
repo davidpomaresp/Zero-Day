@@ -7,6 +7,7 @@ import { createAlert, raiseAlert, alertLevel, droneBoost } from './alert.js';
 import { distanceField, tileIndex } from './flow.js';
 import { createCop, copControls, updateCop, hitCop, COP } from './cop.js';
 import { isCovered } from './zone.js';
+import { createKits, updateKits, KITS } from './pickups.js';
 import { createProps, smashProps, updateProps } from './props.js';
 import { createTrafficMap, createCiv, createWalker, updateCiv, updateWalker, wreckCiv, spawnTile, TRAFFIC } from './traffic.js';
 
@@ -56,7 +57,7 @@ export const ESCAPE = Object.freeze({
  *   spawnIn: number, pinned: number, calm: number, nextId: number, seed: number,
  *   field: import('./flow.js').Field, fieldTile: number, police: boolean,
  *   traffic: import('./traffic.js').TrafficMap | null, civs: import('./traffic.js').Civ[], walkers: import('./traffic.js').Walker[],
- *   props: import('./props.js').Props, covered: boolean
+ *   props: import('./props.js').Props, covered: boolean, kits: import('./pickups.js').Kit[]
  * }} Escape
  *
  * @typedef {{ type: 'crash', speed: number } | { type: 'shot' } | { type: 'ram', speed: number, by: string }
@@ -64,7 +65,8 @@ export const ESCAPE = Object.freeze({
  *   | { type: 'droneHit' | 'droneDown' | 'zap' | 'alarm', by: string }
  *   | { type: 'level', level: number } | { type: 'busted' } | { type: 'destroyed' }
  *   | { type: 'crunch', speed: number, by: string } | { type: 'walkerHit' | 'dodged', by: string }
- *   | { type: 'smash', kind: string, x: number, y: number } | { type: 'tunnel', inside: boolean }} EscapeEvent
+ *   | { type: 'smash', kind: string, x: number, y: number } | { type: 'tunnel', inside: boolean }
+ *   | { type: 'repair', amount: number, x: number, y: number }} EscapeEvent
  */
 
 /** Lane rules are worked out once per map. @type {WeakMap<ZoneDef, import('./traffic.js').TrafficMap>} */
@@ -91,6 +93,7 @@ export function createEscape(def, { seed = 1, police = true, traffic = true } = 
     score: 0,
     wrecks: 0,
     covered: false,
+    kits: createKits(def),
     spawnIn: 2,
     pinned: 0,
     calm: 0,
@@ -273,6 +276,13 @@ export function stepEscape(e, ctl, dt) {
   for (const p of smashProps(e.props, e.car)) events.push({ type: 'smash', kind: p.kind, x: p.x, y: p.y });
   for (const cop of e.cops) smashProps(e.props, cop.car);
   updateProps(e.props, dt);
+
+  const kit = updateKits(e.kits, e.car, e.phase === 'running' && e.hp < ESCAPE.hp, dt);
+  if (kit) {
+    const amount = Math.min(KITS.heal, ESCAPE.hp - e.hp);
+    e.hp += amount;
+    events.push({ type: 'repair', amount, x: kit.x, y: kit.y });
+  }
 
   const boost = droneBoost(e.wanted);
   for (const d of e.drones) {

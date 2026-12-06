@@ -37,7 +37,7 @@ export function createPropsView(scene, first) {
     lamp: [
       inst(pole, metal, byKind.lamp.length),
       inst(head, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), byKind.lamp.length),
-      inst(pool, new THREE.MeshBasicMaterial({ map: radialGlow(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.4 }), byKind.lamp.length),
+      inst(pool, new THREE.MeshBasicMaterial({ map: radialGlow(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6 }), byKind.lamp.length),
     ],
     fence: [
       inst(new THREE.BoxGeometry(0.12, 0.9, 3.6).translate(0, 0.45, 0), new THREE.MeshStandardMaterial({ color: 0x3a2a22, roughness: 0.9 }), byKind.fence.length),

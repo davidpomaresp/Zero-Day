@@ -54,6 +54,23 @@ export function createAudio() {
   }
 
   return {
+    /** Rising three-note chime for a repair kit. */
+    heal() {
+      if (!ctx) return;
+      [523, 659, 784].forEach((f, i) => {
+        const o = /** @type {AudioContext} */ (ctx).createOscillator();
+        const g = /** @type {AudioContext} */ (ctx).createGain();
+        const t = /** @type {AudioContext} */ (ctx).currentTime + i * 0.07;
+        o.type = 'triangle';
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.12, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+        o.connect(g).connect(/** @type {AudioContext} */ (ctx).destination);
+        o.start(t);
+        o.stop(t + 0.32);
+      });
+    },
     /** @param {number} speed px/s @param {boolean} throttle */
     engine(speed, throttle) {
       if (!ctx || !engine || !engineGain) return;

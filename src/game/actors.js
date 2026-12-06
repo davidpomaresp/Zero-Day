@@ -21,7 +21,7 @@ const neon = (/** @type {number} */ color) => new THREE.MeshBasicMaterial({ colo
 export function createCarMesh(police = false) {
   const car = new THREE.Group();
   const paint = police
-    ? new THREE.MeshStandardMaterial({ color: 0xdfe5f2, metalness: 0.5, roughness: 0.3, envMapIntensity: 1.2 })
+    ? new THREE.MeshStandardMaterial({ color: 0xdfe5f2, metalness: 0.5, roughness: 0.3, envMapIntensity: 1.2, emissive: 0x3a4258 })
     : new THREE.MeshStandardMaterial({ color: 0x141a33, metalness: 1, roughness: 0.18, envMapIntensity: 1.5 });
   const accent = police ? C.siren : C.ghost;
   const dark = new THREE.MeshStandardMaterial({ color: 0x07080f, metalness: 0.6, roughness: 0.5 });
@@ -94,13 +94,14 @@ export function createCarMesh(police = false) {
       const box = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.2, 0.75), neon(color));
       box.position.set(-0.35, 1.4, z);
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ color, map: radialGlow(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
-      halo.scale.setScalar(3.2);
+      halo.scale.setScalar(5);
       box.add(halo);
       return box;
     };
     const red = bar(C.axiom, 0.4);
     const blue = bar(C.siren, -0.4);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.2, 2.02), dark);
+    // Glowing magenta stripe along the flanks: a patrol car is never a dark shape at night.
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 2.02), neon(C.axiom));
     stripe.position.set(0.1, 0.55, 0);
     car.add(red, blue, stripe);
     car.userData.bar = [red, blue];

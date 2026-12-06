@@ -64,7 +64,7 @@ export function buildCity(scene, def) {
   const { map, roughnessMap } = groundTextures(def);
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
-    new THREE.MeshStandardMaterial({ map, roughnessMap, roughness: 1, metalness: 0.7, envMapIntensity: 1.4 }),
+    new THREE.MeshStandardMaterial({ map, roughnessMap, roughness: 1, metalness: 0.55, envMapIntensity: 1.6, color: new THREE.Color(1.7, 1.7, 1.9) }),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(W / 2, 0, D / 2);
