@@ -1,26 +1,21 @@
 // @ts-check
 import { test, expect } from '@playwright/test';
 
+/**
+ * CI machines have no GPU, so the 3D scene renders at a few frames per second.
+ * The test uses ?capture mode and advances the simulation itself, so it checks
+ * the same input -> rules path a player uses without depending on frame rate.
+ */
+test.setTimeout(60_000);
+
 /** @param {import('@playwright/test').Page} page */
 const snapshot = (page) => page.evaluate(() => /** @type {any} */ (window).zeroDay.snapshot());
 
-/**
- * Holds a key until the game state matches, instead of a fixed time:
- * headless browsers can run at a low frame rate on CI.
- * @param {import('@playwright/test').Page} page
- * @param {string} key
- * @param {string} condition JS expression over `s`, the snapshot
- */
-async function holdUntil(page, key, condition) {
+/** @param {import('@playwright/test').Page} page @param {string} key @param {number} seconds */
+async function hold(page, key, seconds) {
   await page.keyboard.down(key);
-  try {
-    await page.waitForFunction((cond) => {
-      const s = /** @type {any} */ (window).zeroDay.snapshot();
-      return new Function('s', `return ${cond}`)(s);
-    }, condition, { timeout: 15_000 });
-  } finally {
-    await page.keyboard.up(key);
-  }
+  await page.evaluate((s) => /** @type {any} */ (window).zeroDay.simulate(s), seconds);
+  await page.keyboard.up(key);
 }
 
 test('boots, drives and the city walls stop the car', async ({ page }) => {
@@ -29,23 +24,26 @@ test('boots, drives and the city walls stop the car', async ({ page }) => {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
-  await page.goto('/');
-  await expect(page.locator('canvas')).toBeVisible();
+  await page.goto('/?capture');
   await page.waitForFunction(() => Boolean(/** @type {any} */ (window).zeroDay));
+  // Draw one real frame: shaders compile and the scene renders without errors.
+  await page.evaluate(() => /** @type {any} */ (window).zeroDay.step(1 / 30));
+  await expect(page.locator('canvas')).toBeVisible();
 
   const start = await snapshot(page);
   expect(start.phase).toBe('toNode');
   expect(start.drones.length).toBeGreaterThan(0);
 
-  await holdUntil(page, 'ArrowUp', `s.car.x > ${start.car.x + 150}`);
+  await hold(page, 'ArrowUp', 1);
+  expect((await snapshot(page)).car.x).toBeGreaterThan(start.car.x + 150);
 
-  // The garage is next to the west wall: reversing must end flush against it, never inside.
-  await holdUntil(page, 'ArrowDown', 's.car.x < 43');
-  const blocked = await snapshot(page);
-  expect(blocked.car.x).toBeGreaterThanOrEqual(32 + 10);
+  // The west wall is behind the garage: reversing for long enough must end flush against it, never inside.
+  await hold(page, 'ArrowDown', 6);
+  expect((await snapshot(page)).car.x).toBeCloseTo(32 + 10, 0);
 
-  // Fire: at least one energy bolt shows up.
-  await holdUntil(page, 'x', 's.bolts > 0');
+  await page.keyboard.down('x');
+  await page.evaluate(() => /** @type {any} */ (window).zeroDay.simulate(0.05));
+  expect((await snapshot(page)).bolts).toBeGreaterThan(0);
 
   expect(errors).toEqual([]);
 });

@@ -144,6 +144,13 @@ if (!capture) requestAnimationFrame(frame);
 /** @type {any} */ (window).zeroDay = {
   step: capture ? (/** @type {number} */ dt) => tick(dt, (virtualNow += dt)) : undefined,
   scene: capture ? scene : undefined,
+  /** Runs the simulation only, no drawing. Lets tests on slow CI machines play seconds of game in milliseconds. */
+  simulate: capture
+    ? (/** @type {number} */ seconds) => {
+        const ctl = input.controls();
+        for (let t = 0; t < seconds; t += clock.step) stepZone(zone, ctl, clock.step).forEach(onEvent);
+      }
+    : undefined,
   snapshot: () => ({
     phase: zone.phase,
     timesCaught: zone.timesCaught,
