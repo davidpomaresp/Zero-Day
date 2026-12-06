@@ -1,5 +1,6 @@
 // @ts-check
 import * as THREE from 'three';
+import { buildTunnels } from './tunnels.js';
 import { S } from './space.js';
 import { C } from './palette.js';
 import { radialGlow, hash } from './textures.js';
@@ -80,6 +81,7 @@ export function buildCity(scene, def) {
   beaconMesh.count = beacons.length;
   scene.add(beaconMesh);
 
+  buildTunnels(scene, def, tile);
   addTrees(scene, def, tile);
   addBridgeRails(scene, def, tile);
   const skyline = addSkyline(scene, W, D);
@@ -287,8 +289,9 @@ export function createRain(/** @type {THREE.Scene} */ scene, count = 2200) {
   rain.frustumCulled = false;
   scene.add(rain);
   return {
-    /** @param {THREE.Vector3} center @param {number} dt */
-    update(center, dt) {
+    /** @param {THREE.Vector3} center @param {number} dt @param {boolean} [covered] no rain under a roof */
+    update(center, dt, covered = false) {
+      rain.visible = !covered;
       const p = /** @type {THREE.BufferAttribute} */ (geo.getAttribute('position'));
       const a = /** @type {Float32Array} */ (p.array);
       for (let i = 0; i < count; i++) {

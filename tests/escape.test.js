@@ -1,7 +1,7 @@
 // @ts-check
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { loadZone } from '../src/core/zone.js';
+import { loadZone, isCovered } from '../src/core/zone.js';
 import { createEscape, stepEscape, collideCars, wantedLevel, activeCops, ESCAPE } from '../src/core/escape.js';
 import { createCop } from '../src/core/cop.js';
 import { createCar } from '../src/core/car.js';
@@ -151,5 +151,32 @@ describe('fighting back', () => {
     collideCars(a, b, grid);
     expect(b.x - a.x).toBeGreaterThan(8);
     expect(a.x - a.half).toBeGreaterThanOrEqual(32);
+  });
+});
+
+describe('tunnels', () => {
+  it('the city has covered stretches of road', () => {
+    expect(city.tunnels.length).toBeGreaterThanOrEqual(2);
+    for (const r of city.tunnels) expect(isCovered(city, (r.x0 + 0.5) * 32, (r.y0 + 0.5) * 32)).toBe(true);
+  });
+
+  it('a drone on your tail loses you under a roof, and the heat stops climbing', () => {
+    const e = createEscape(city, { seed: 3, traffic: false });
+    const r = city.tunnels[0];
+    const x = ((r.x0 + r.x1 + 1) / 2) * 32, y = ((r.y0 + r.y1 + 1) / 2) * 32;
+    const d = e.drones[0];
+    Object.assign(d, { x: x, y: y - 120, state: 'chase', lastSeen: { x, y }, suspicion: 1 });
+    e.cops.length = 0;
+    e.spawnIn = Infinity;
+    const heat = e.wanted.value;
+    /** @type {string[]} */
+    const types = [];
+    for (let t = 0; t < 4; t += 1 / 60) {
+      Object.assign(e.car, { x, y, vx: 0, vy: 0 });
+      for (const ev of stepEscape(e, { throttle: 0, steer: 0, handbrake: false }, 1 / 60)) types.push(ev.type);
+    }
+    expect(types).toContain('tunnel');
+    expect(d.state).toBe('patrol');
+    expect(e.wanted.value).toBeLessThanOrEqual(heat);
   });
 });

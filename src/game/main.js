@@ -4,13 +4,15 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { loadZone, isBuilding } from '../core/zone.js';
+import { loadZone, isBuilding, isCovered } from '../core/zone.js';
+import { S } from './space.js';
 import { createEscape, stepEscape, wantedLevel, activeCops } from '../core/escape.js';
 import { createClock, advance } from '../core/clock.js';
 import { droneBoost } from '../core/alert.js';
 import { speedOf } from '../core/car.js';
 import { buildCity, createRain } from './city.js';
 import { createSky } from './sky.js';
+import { ROOF } from './tunnels.js';
 import { daylight, DAY } from '../core/daylight.js';
 import { neonEnvironment } from './textures.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -77,7 +79,8 @@ const sky = createSky(scene, { hemi, sun: moon, bloom, city });
 const hourOffset = Number(new URLSearchParams(location.search).get('hour') ?? 0) * DAY.length;
 // The camera may float over water but never into a building.
 const camGrid = { ...def.grid, solid: Uint8Array.from(def.ground, (k) => (isBuilding(k) ? 1 : 0)) };
-const chase = createChaseCamera(camera, camGrid);
+// Under a tunnel roof the camera ducks below the ceiling.
+const chase = createChaseCamera(camera, camGrid, (x, y) => (isCovered(def, x, y) ? ROOF - 0.9 : Infinity));
 const input = createInput();
 const hud = createHud();
 const audio = createAudio();
@@ -139,6 +142,9 @@ function onEvent(e) {
     case 'walkerHit':
       actors.burst(c.x, c.y, 1, C.ghost, 14);
       audio.boing();
+      break;
+    case 'tunnel':
+      if (e.inside && run.drones.some((d) => d.state === 'chase')) hud.toast('TÚNEL<small>los drones te pierden</small>', 1.4);
       break;
     case 'takedown':
       hud.toast('¡EMBESTIDA!', 1.2);
@@ -208,7 +214,7 @@ function tick(dt, now) {
   actors.sync(run, dt, now, droneBoost(run.wanted));
   props.sync(run.props);
   chase.update(run.car, dt);
-  rain.update(camera.position, dt);
+  rain.update(camera.position, dt, isCovered(def, camera.position.x / S, camera.position.z / S));
   city.update(dt, now);
   sky.set(daylight(now + hourOffset));
   lens.uniforms.time.value = now;
