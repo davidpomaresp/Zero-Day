@@ -223,6 +223,10 @@ function tick(dt, now) {
   props.sync(run.props);
   kits.sync(run.kits, now);
   chase.update(run.car, dt);
+  if (overview) {
+    camera.position.set(...overview.from);
+    camera.lookAt(...overview.to);
+  }
   rain.update(camera.position, dt, isCovered(def, camera.position.x / S, camera.position.z / S));
   city.update(dt, now);
   sky.set(daylight(now + hourOffset));
@@ -238,6 +242,8 @@ function tick(dt, now) {
 // ?capture also turns off the real-time loop so a script can step frames at a fixed rate
 // and record smooth video even on a slow, GPU-less machine.
 let virtualNow = 0;
+/** Fixed camera for screenshots, set from the capture hook. @type {{ from: [number, number, number], to: [number, number, number] } | null} */
+let overview = null;
 let last = performance.now();
 function frame(/** @type {number} */ t) {
   const dt = Math.min(0.1, (t - last) / 1000);
@@ -257,6 +263,10 @@ if (!capture) requestAnimationFrame(frame);
         const ctl = input.controls();
         for (let t = 0; t < seconds; t += clock.step) stepEscape(run, ctl, clock.step).forEach(onEvent);
       }
+    : undefined,
+  /** Pins the camera somewhere (world units), for overview shots. Null gives it back to the car. */
+  view: capture
+    ? (/** @type {[number, number, number] | null} */ from, /** @type {[number, number, number]} */ to) => (overview = from ? { from, to } : null)
     : undefined,
   /** Moves the car, for recording shots of a given spot. */
   place: capture
