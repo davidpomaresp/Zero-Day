@@ -5,7 +5,7 @@ import { C } from './palette.js';
 import { visionPolygon, DRONE } from '../core/drone.js';
 import { radialGlow } from './textures.js';
 
-/** @typedef {import('../core/zone.js').Zone} Zone */
+/** @typedef {import('../core/escape.js').Escape} Escape */
 
 const glow = (/** @type {number} */ color) => new THREE.MeshBasicMaterial({ color });
 
@@ -15,10 +15,14 @@ const neon = (/** @type {number} */ color) => new THREE.MeshBasicMaterial({ colo
 /**
  * Low-poly hover car, facing +x, about 4.4 x 2 units. The body is a side profile
  * extruded across the width, so one list of points defines its silhouette.
+ * The police version is white with a light bar and skips the real spotlight (too many lights get expensive).
  */
-export function createCarMesh() {
+export function createCarMesh(police = false) {
   const car = new THREE.Group();
-  const paint = new THREE.MeshStandardMaterial({ color: 0x141a33, metalness: 1, roughness: 0.18, envMapIntensity: 1.5 });
+  const paint = police
+    ? new THREE.MeshStandardMaterial({ color: 0xdfe5f2, metalness: 0.5, roughness: 0.3, envMapIntensity: 1.2 })
+    : new THREE.MeshStandardMaterial({ color: 0x141a33, metalness: 1, roughness: 0.18, envMapIntensity: 1.5 });
+  const accent = police ? C.siren : C.ghost;
   const dark = new THREE.MeshStandardMaterial({ color: 0x07080f, metalness: 0.6, roughness: 0.5 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x0a1a2a, metalness: 1, roughness: 0.02, emissive: 0x0a3a55, envMapIntensity: 2 });
 
@@ -50,7 +54,7 @@ export function createCarMesh() {
   headR.position.z = -0.55;
   const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 1.8), neon(C.axiom));
   tail.position.set(-2.18, 0.62, 0);
-  const sillL = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.05, 0.04), neon(C.ghost));
+  const sillL = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.05, 0.04), neon(accent));
   sillL.position.set(0.05, 0.3, 1.0);
   const sillR = sillL.clone();
   sillR.position.z = -1.0;
@@ -61,14 +65,14 @@ export function createCarMesh() {
   for (const [x, z] of [[1.35, 0.85], [1.35, -0.85], [-1.35, 0.85], [-1.35, -0.85]]) {
     const pad = new THREE.Mesh(padGeo, dark);
     pad.position.set(x, 0.12, z);
-    const rim = new THREE.Mesh(padRim, neon(C.ghost));
+    const rim = new THREE.Mesh(padRim, neon(accent));
     rim.position.set(x, 0.03, z);
     car.add(pad, rim);
   }
 
   const under = new THREE.Mesh(
     new THREE.PlaneGeometry(7, 4.5),
-    new THREE.MeshBasicMaterial({ color: C.ghost, map: radialGlow(), transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }),
+    new THREE.MeshBasicMaterial({ color: accent, map: radialGlow(), transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }),
   );
   under.rotation.x = -Math.PI / 2;
   under.position.y = -0.1;
@@ -80,6 +84,27 @@ export function createCarMesh() {
   wash.rotation.x = -Math.PI / 2;
   wash.position.set(7, -0.1, 0);
   car.add(body, canopy, skirt, wing, strutL, strutR, wingEdge, headL, headR, tail, sillL, sillR, under, wash);
+  car.userData.under = under;
+
+  if (police) {
+    // Light bar on the roof: magenta and blue halves that swap, plus a black stripe along the flanks.
+    // Each half carries a big additive halo so the flashing reads from far away.
+    const bar = (/** @type {number} */ color, /** @type {number} */ z) => {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.2, 0.75), neon(color));
+      box.position.set(-0.35, 1.4, z);
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ color, map: radialGlow(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      halo.scale.setScalar(3.2);
+      box.add(halo);
+      return box;
+    };
+    const red = bar(C.axiom, 0.4);
+    const blue = bar(C.siren, -0.4);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.2, 2.02), dark);
+    stripe.position.set(0.1, 0.55, 0);
+    car.add(red, blue, stripe);
+    car.userData.bar = [red, blue];
+    return car;
+  }
 
   const lights = new THREE.SpotLight(0xcff6ff, 80, 45, 0.5, 0.6, 1.4);
   lights.position.set(2, 0.8, 0);
@@ -174,14 +199,17 @@ function createDroneMesh() {
 /**
  * Everything that moves. `sync` copies the core state into meshes each frame.
  * @param {THREE.Scene} scene
- * @param {Zone} zone
+ * @param {Escape} run
  */
-export function createActors(scene, zone) {
+export function createActors(scene, run) {
   const car = createCarMesh();
   scene.add(car);
   const trails = createTrails(scene);
 
-  const drones = zone.drones.map(() => {
+  /** Police cars come and go, so their meshes live in a map by id. @type {Map<string, THREE.Group>} */
+  const cops = new Map();
+
+  const drones = run.drones.map(() => {
     const m = createDroneMesh();
     scene.add(m.group);
     // Vision fan on the ground, rebuilt every frame from the same polygon the core uses.
@@ -198,13 +226,6 @@ export function createActors(scene, zone) {
   const boltMat = glow(C.ghost);
   /** @type {THREE.Mesh[]} */
   const bolts = [];
-
-  // Objective beacon: a tall amber column of light.
-  const beacon = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.8, 0.8, 60, 16, 1, true),
-    new THREE.MeshBasicMaterial({ color: C.amber, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide }),
-  );
-  scene.add(beacon);
 
   /** Sparks: a fixed pool of points. */
   const sparkMax = 300;
@@ -234,7 +255,7 @@ export function createActors(scene, zone) {
       }
     },
 
-    /** @param {Zone} z @param {number} dt @param {number} now seconds @param {number} boost */
+    /** @param {Escape} z @param {number} dt @param {number} now seconds @param {number} boost */
     sync(z, dt, now, boost) {
       const c = z.car;
       car.position.set(c.x * S, 0.15 + Math.sin(now * 3) * 0.04, c.y * S);
@@ -244,6 +265,38 @@ export function createActors(scene, zone) {
       car.rotation.x = THREE.MathUtils.clamp(side * 0.002, -0.18, 0.18);
       car.updateMatrixWorld();
       trails.update(car, Math.hypot(c.vx, c.vy));
+
+      const alive = new Set();
+      for (const cop of z.cops) {
+        alive.add(cop.id);
+        let m = cops.get(cop.id);
+        if (!m) {
+          m = createCarMesh(true);
+          scene.add(m);
+          cops.set(cop.id, m);
+        }
+        const wrecked = cop.state === 'wrecked';
+        const k = cop.car;
+        m.position.set(k.x * S, wrecked ? 0 : 0.15 + Math.sin(now * 3 + k.x) * 0.04, k.y * S);
+        m.rotation.set(wrecked ? 0.25 : 0, yaw(k.angle), wrecked ? 0.12 : 0);
+        const flash = Math.sin(now * 14 + k.y) > 0;
+        const [red, blue] = m.userData.bar;
+        red.visible = !wrecked && flash;
+        blue.visible = !wrecked && !flash;
+        /** @type {THREE.MeshBasicMaterial} */ (m.userData.under.material).color.set(wrecked ? 0x000000 : flash ? C.axiom : C.siren);
+        if (wrecked && Math.random() < 0.3) this.burst(k.x, k.y, 1.2, Math.random() < 0.3 ? C.amber : 0x444a66, 1);
+      }
+      for (const [id, m] of cops) {
+        if (alive.has(id)) continue;
+        scene.remove(m);
+        // Each cop owns its geometry and materials: free them or a long run leaks GPU memory.
+        m.traverse((o) => {
+          if (!(o instanceof THREE.Mesh)) return;
+          o.geometry.dispose();
+          /** @type {THREE.Material} */ (o.material).dispose();
+        });
+        cops.delete(id);
+      }
 
       z.drones.forEach((d, i) => {
         const m = drones[i];
@@ -287,11 +340,6 @@ export function createActors(scene, zone) {
         m.position.set(b.x * S, 0.9, b.y * S);
         m.rotation.y = yaw(Math.atan2(b.vy, b.vx));
       });
-
-      const goal = z.phase === 'toNode' ? z.def.node : z.def.spawn;
-      beacon.visible = z.phase !== 'done';
-      beacon.position.set(goal.x * S, 30, goal.y * S);
-      /** @type {THREE.MeshBasicMaterial} */ (beacon.material).opacity = 0.18 + Math.sin(now * 4) * 0.07;
 
       for (let k = 0; k < sparkMax; k++) {
         const s = sparkState[k];

@@ -8,27 +8,37 @@
       html, body { margin: 0; height: 100%; overflow: hidden; background: #07040f; font-family: 'Segoe UI', system-ui, sans-serif; color: #9fb4ff; }
       #game canvas { display: block; }
       .hud { position: fixed; pointer-events: none; text-shadow: 0 0 8px currentColor; }
+      .label { font-size: 11px; letter-spacing: 3px; opacity: 0.7; }
       #top { top: 16px; left: 20px; }
-      #top .label { font-size: 11px; letter-spacing: 3px; opacity: 0.7; }
-      #objective { font-size: 20px; color: #ffb547; }
+      #score { font-size: 34px; font-weight: 800; color: #ffb547; line-height: 1.1; }
+      #top small { font-size: 12px; letter-spacing: 2px; }
+      #hpbox { bottom: 22px; left: 50%; transform: translateX(-50%); width: min(320px, 60vw); text-align: center; }
+      #hpbar { height: 8px; border: 1px solid #3ef0ff; margin-top: 4px; transform: skewX(-20deg); }
+      #hp { height: 100%; background: #3ef0ff; box-shadow: 0 0 12px #3ef0ff; transition: width 0.15s; }
+      #hp.low { background: #ff2e88; box-shadow: 0 0 12px #ff2e88; animation: blink 0.4s steps(2) infinite; }
+      #toast { top: 24%; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: 700; letter-spacing: 3px; color: #ff2e88; text-align: center; }
+      #toast small { display: block; font-size: 13px; color: #9fb4ff; letter-spacing: 2px; }
       #gauge { bottom: 20px; right: 28px; text-align: right; }
       #speed { font-size: 56px; font-weight: 800; color: #3ef0ff; line-height: 1; }
       #gauge small { font-size: 12px; letter-spacing: 3px; }
       #alertbox { top: 16px; right: 24px; text-align: right; }
-      #alert i { display: inline-block; width: 22px; height: 10px; margin-left: 4px; border: 1px solid #ff2e88; transform: skewX(-20deg); }
-      #alert i.on { background: #ff2e88; box-shadow: 0 0 10px #ff2e88; }
+      #wanted i { display: inline-block; width: 22px; height: 10px; margin-left: 4px; border: 1px solid #ff2e88; transform: skewX(-20deg); }
+      #wanted i.on { background: #ff2e88; box-shadow: 0 0 10px #ff2e88; }
       #chase { margin-top: 8px; color: #ff2e88; font-size: 16px; animation: blink 0.5s steps(2) infinite; }
       body.hot #alertbox .label { color: #ff2e88; }
       #banner { top: 40%; left: 50%; transform: translate(-50%, -50%); font-size: 34px; color: #ffb547; text-align: center; background: #07040fcc; padding: 18px 28px; }
       #banner small { font-size: 14px; color: #9fb4ff; }
       #help { bottom: 18px; left: 20px; font-size: 11px; letter-spacing: 1px; opacity: 0.6; }
       @keyframes blink { 50% { opacity: 0.3; } }
+      @media (max-width: 1100px) { #help { display: none; } }
     </style>
   </head>
   <body>
     <div id="game"></div>
-    <div id="top" class="hud"><div class="label">OBJETIVO</div><div id="objective"></div></div>
-    <div id="alertbox" class="hud"><div class="label">ALERTA AXIOM</div><div id="alert"></div><div id="chase"></div></div>
+    <div id="top" class="hud"><div class="label">PUNTOS</div><div id="score">0</div><small>RÉCORD <span id="best">0</span> · <span id="time">0:00</span></small></div>
+    <div id="alertbox" class="hud"><div class="label">BUSCA Y CAPTURA</div><div id="wanted"></div><div id="chase"></div></div>
+    <div id="hpbox" class="hud"><div class="label">CHASIS</div><div id="hpbar"><div id="hp"></div></div></div>
+    <div id="toast" class="hud" hidden></div>
     <div id="gauge" class="hud"><div id="speed">0</div><small>KM/H</small></div>
     <div id="help" class="hud">↑↓←→ / WASD conducir · ESPACIO derrapar · X disparar · R reiniciar</div>
     <div id="banner" class="hud" hidden></div>

@@ -11,6 +11,10 @@ export function createAudio() {
   let engine = null;
   /** @type {GainNode | null} */
   let engineGain = null;
+  /** @type {OscillatorNode | null} */
+  let siren = null;
+  /** @type {GainNode | null} */
+  let sirenGain = null;
 
   function start() {
     if (ctx) return;
@@ -24,6 +28,13 @@ export function createAudio() {
     engineGain.gain.value = 0.04;
     engine.connect(filter).connect(engineGain).connect(ctx.destination);
     engine.start();
+    // Siren: one oscillator, two tones alternated from update(), volume by the nearest patrol car.
+    siren = ctx.createOscillator();
+    siren.type = 'triangle';
+    sirenGain = ctx.createGain();
+    sirenGain.gain.value = 0;
+    siren.connect(sirenGain).connect(ctx.destination);
+    siren.start();
   }
   addEventListener('keydown', start, { once: true });
 
@@ -49,9 +60,20 @@ export function createAudio() {
       engine.frequency.setTargetAtTime(40 + speed * 0.35 + (throttle ? 15 : 0), ctx.currentTime, 0.08);
       engineGain.gain.setTargetAtTime(0.03 + Math.min(0.04, speed / 6000), ctx.currentTime, 0.1);
     },
+    /** @param {number} distance px to the nearest patrol car (Infinity = none) @param {number} now seconds */
+    siren(distance, now) {
+      if (!ctx || !siren || !sirenGain) return;
+      const near = Math.max(0, 1 - distance / 700);
+      siren.frequency.setTargetAtTime(Math.floor(now * 2.5) % 2 ? 660 : 880, ctx.currentTime, 0.02);
+      sirenGain.gain.setTargetAtTime(near * near * 0.05, ctx.currentTime, 0.2);
+    },
     shot: () => blip(900, 0.12, 'square', 0.05),
     crash: (/** @type {number} */ strength) => blip(120, 0.3, 'triangle', Math.min(0.3, strength / 800)),
     alarm: () => blip(700, 0.4, 'sawtooth', 0.06),
     downed: () => blip(300, 0.5, 'square', 0.08),
+    boom: () => {
+      blip(90, 0.9, 'sawtooth', 0.2);
+      blip(55, 1.2, 'triangle', 0.25);
+    },
   };
 }
