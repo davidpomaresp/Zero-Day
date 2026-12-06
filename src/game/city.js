@@ -82,12 +82,18 @@ export function buildCity(scene, def) {
 
   addTrees(scene, def, tile);
   addBridgeRails(scene, def, tile);
-  addSkyline(scene, W, D);
+  const skyline = addSkyline(scene, W, D);
   const traffic = addAirTraffic(scene, W, D);
 
   return {
     width: W,
     depth: D,
+    /** Sky and far towers follow the time of day. @param {{ light: number, golden: number }} d */
+    setDaylight(d) {
+      skyline.sky.uniforms.light.value = d.light;
+      skyline.sky.uniforms.golden.value = d.golden;
+      skyline.towers.color.setHex(0x5a4a8a).lerp(DAY_TOWERS, d.light);
+    },
     /** @param {number} dt @param {number} now */
     update(dt, now) {
       beaconMesh.visible = Math.sin(now * 3) > -0.2;
@@ -185,12 +191,9 @@ function addSkyline(/** @type {THREE.Scene} */ scene, /** @type {number} */ W, /
   const n = 220;
   const tex = facadeTexture(99, ['#7a5cff', '#ff2e88', '#3ef0ff']);
   tex.repeat.set(3, 12);
-  const mesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1, 1, 1),
-    // No fog here: at this distance fog would erase them. Dim color fakes the haze instead.
-    new THREE.MeshBasicMaterial({ color: 0x5a4a8a, map: tex, fog: false }),
-    n,
-  );
+  // No fog here: at this distance fog would erase them. Dim color fakes the haze instead.
+  const towers = new THREE.MeshBasicMaterial({ color: 0x5a4a8a, map: tex, fog: false });
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), towers, n);
   const m = new THREE.Matrix4();
   const cx = W / 2, cz = D / 2;
   const R = Math.max(W, D) * 0.75;
@@ -204,30 +207,36 @@ function addSkyline(/** @type {THREE.Scene} */ scene, /** @type {number} */ W, /
   }
   scene.add(mesh);
 
-  // Sky dome: deep violet at the horizon fading to black, with a faint city glow.
-  const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(900, 32, 16),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {},
-      vertexShader: 'varying vec3 vPos; void main(){ vPos = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec3 vPos;
-        void main(){
-          float h = clamp(vPos.y, 0.0, 1.0);
-          vec3 horizon = vec3(0.32, 0.08, 0.38);
-          vec3 mid = vec3(0.07, 0.03, 0.16);
-          vec3 top = vec3(0.01, 0.0, 0.03);
-          vec3 c = mix(horizon, mid, smoothstep(0.0, 0.15, h));
-          c = mix(c, top, smoothstep(0.15, 0.6, h));
-          gl_FragColor = vec4(c, 1.0);
-        }`,
-    }),
-  );
+  // Sky dome: deep violet at the horizon fading to black at night, hazy blue by day,
+  // and a pink-orange band at dawn and dusk.
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: { light: { value: 0 }, golden: { value: 0 } },
+    vertexShader: 'varying vec3 vPos; void main(){ vPos = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec3 vPos;
+      uniform float light;
+      uniform float golden;
+      vec3 band(float h, vec3 horizon, vec3 mid, vec3 top) {
+        return mix(mix(horizon, mid, smoothstep(0.0, 0.15, h)), top, smoothstep(0.15, 0.6, h));
+      }
+      void main(){
+        float h = clamp(vPos.y, 0.0, 1.0);
+        vec3 night = band(h, vec3(0.32, 0.08, 0.38), vec3(0.07, 0.03, 0.16), vec3(0.01, 0.0, 0.03));
+        vec3 day = band(h, vec3(0.78, 0.72, 0.85), vec3(0.45, 0.58, 0.86), vec3(0.18, 0.34, 0.72));
+        vec3 c = mix(night, day, light);
+        c = mix(c, vec3(1.0, 0.45, 0.35), golden * 0.7 * (1.0 - smoothstep(0.0, 0.3, h)));
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), skyMat);
   sky.position.set(cx, 0, cz);
   scene.add(sky);
+  return { sky: skyMat, towers };
 }
+
+const DAY_TOWERS = new THREE.Color(0x8a90b0);
 
 /** Flying cars in lanes high above the streets: small lights that never stop. */
 function addAirTraffic(/** @type {THREE.Scene} */ scene, /** @type {number} */ W, /** @type {number} */ D) {

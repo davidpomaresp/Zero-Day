@@ -10,6 +10,8 @@ import { createClock, advance } from '../core/clock.js';
 import { droneBoost } from '../core/alert.js';
 import { speedOf } from '../core/car.js';
 import { buildCity, createRain } from './city.js';
+import { createSky } from './sky.js';
+import { daylight, DAY } from '../core/daylight.js';
 import { neonEnvironment } from './textures.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { LensShader } from './lens.js';
@@ -49,7 +51,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(C.sky);
 scene.fog = new THREE.FogExp2(C.fog, 0.012);
 scene.environment = neonEnvironment(renderer);
-scene.add(new THREE.HemisphereLight(0x6a5cff, 0x0a0614, 0.6));
+const hemi = new THREE.HemisphereLight(0x6a5cff, 0x0a0614, 0.6);
+scene.add(hemi);
 const moon = new THREE.DirectionalLight(0x9fb4ff, 0.4);
 moon.position.set(-1, 2, -1);
 scene.add(moon);
@@ -69,6 +72,9 @@ const city = buildCity(scene, def);
 const rain = createRain(scene);
 const actors = createActors(scene, run);
 const props = createPropsView(scene, run.props);
+const sky = createSky(scene, { hemi, sun: moon, bloom, city });
+// ?hour=0.75 jumps the clock to that point of the day cycle (0 = midnight-ish, 0.75 = noon).
+const hourOffset = Number(new URLSearchParams(location.search).get('hour') ?? 0) * DAY.length;
 // The camera may float over water but never into a building.
 const camGrid = { ...def.grid, solid: Uint8Array.from(def.ground, (k) => (isBuilding(k) ? 1 : 0)) };
 const chase = createChaseCamera(camera, camGrid);
@@ -204,6 +210,7 @@ function tick(dt, now) {
   chase.update(run.car, dt);
   rain.update(camera.position, dt);
   city.update(dt, now);
+  sky.set(daylight(now + hourOffset));
   lens.uniforms.time.value = now;
   lens.uniforms.speed.value = Math.min(1, speedOf(run.car) / 300);
   hud.update(run, best, dt);
