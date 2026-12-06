@@ -9,6 +9,9 @@ import { createClock, advance } from '../core/clock.js';
 import { alertLevel, droneBoost } from '../core/alert.js';
 import { speedOf } from '../core/car.js';
 import { buildCity, createRain } from './city.js';
+import { neonEnvironment } from './textures.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { LensShader } from './lens.js';
 import { createActors } from './actors.js';
 import { createChaseCamera } from './chaseCamera.js';
 import { createInput } from './input.js';
@@ -29,21 +32,25 @@ document.getElementById('game')?.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(C.sky);
-scene.fog = new THREE.FogExp2(C.fog, 0.018);
+scene.fog = new THREE.FogExp2(C.fog, 0.012);
+scene.environment = neonEnvironment(renderer);
 scene.add(new THREE.HemisphereLight(0x6a5cff, 0x0a0614, 0.6));
 const moon = new THREE.DirectionalLight(0x9fb4ff, 0.4);
 moon.position.set(-1, 2, -1);
 scene.add(moon);
 
-const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 400);
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 1200);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 // Bloom at half resolution: most of the neon look for a fraction of the cost.
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.7, 0.4, 0.35);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// Lens last, in display space: vignette, a touch of chromatic aberration, grain.
+const lens = new ShaderPass(LensShader);
+composer.addPass(lens);
 
-buildCity(scene, def.grid);
+const city = buildCity(scene, def.grid);
 const rain = createRain(scene);
 const actors = createActors(scene, zone);
 const chase = createChaseCamera(camera, def.grid);
@@ -112,6 +119,9 @@ function tick(dt, now) {
   actors.sync(zone, dt, now, droneBoost(zone.alert));
   chase.update(zone.car, dt);
   rain.update(camera.position, dt);
+  city.update(dt, now);
+  lens.uniforms.time.value = now;
+  lens.uniforms.speed.value = Math.min(1, speedOf(zone.car) / 300);
   hud.update(zone);
   audio.engine(speedOf(zone.car), ctl.throttle > 0);
   composer.render();
@@ -133,6 +143,7 @@ if (!capture) requestAnimationFrame(frame);
 // Read-only hook for the Playwright smoke test and for poking around in devtools.
 /** @type {any} */ (window).zeroDay = {
   step: capture ? (/** @type {number} */ dt) => tick(dt, (virtualNow += dt)) : undefined,
+  scene: capture ? scene : undefined,
   snapshot: () => ({
     phase: zone.phase,
     timesCaught: zone.timesCaught,

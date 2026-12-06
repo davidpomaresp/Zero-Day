@@ -37,7 +37,9 @@ export function createChaseCamera(cam, grid) {
       const want = (9 + speed * 0.012) / S; // in core pixels
       const room = castRay(grid, car.x, car.y, Math.atan2(-by, -bx), want + 12) - 12;
       const back = Math.max(14, Math.min(want, room)) * S;
-      const target = new THREE.Vector3((car.x - bx * back / S) * S, 4.2 + speed * 0.004, (car.y - by * back / S) * S);
+      // When a wall forces the camera in, it climbs instead, so the car never fills the screen.
+      const squeezed = Math.max(0, want - Math.max(14, room)) * S;
+      const target = new THREE.Vector3((car.x - bx * back / S) * S, 4.2 + speed * 0.004 + squeezed * 1.1, (car.y - by * back / S) * S);
       const aim = new THREE.Vector3((car.x + fx * 40) * S, 1.2, (car.y + fy * 40) * S);
       if (first) {
         pos.copy(target);
