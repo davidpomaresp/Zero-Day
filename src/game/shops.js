@@ -9,7 +9,7 @@ import { hash } from './textures.js';
 const neon = (/** @type {number} */ color) => new THREE.MeshBasicMaterial({ color, toneMapped: false });
 
 /** A sign: text on a dark board with a neon outline. @param {string} text @param {string} color */
-function signTexture(text, color, { w = 512, h = 128, font = 'bold 72px sans-serif', bg = '#07040f', border = true } = {}) {
+export function signTexture(text, color, { w = 512, h = 128, font = 'bold 72px sans-serif', bg = '#07040f', border = true } = {}) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;

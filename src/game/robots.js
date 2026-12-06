@@ -65,11 +65,68 @@ export function createRobotMesh(seed) {
   const eyeColor = EYES[Math.floor(r(2) * EYES.length)];
   const eye = new THREE.MeshBasicMaterial({ color: eyeColor, toneMapped: false });
 
-  const type = Math.floor(r(3) * 5); // 0 tall, 1 fat, 2 small, 3 wheel, 4 tv-head
+  // 0 tall, 1 fat, 2 small, 3 wheel, 4 tv-head, 5 spider, 6 hover orb, 7 tank, 8 stilts, 9 dog
+  const type = Math.floor(r(3) * 10);
   // A touch bigger than life: from a chase camera, life-size robots are specks.
-  const scale = [1.15, 1.0, 0.65, 0.9, 1.0][type] * (0.9 + r(4) * 0.25) * 1.35;
+  const scale = [1.15, 1.0, 0.65, 0.9, 1.0, 0.9, 0.85, 1.0, 1.0, 0.9][type] * (0.9 + r(4) * 0.25) * 1.35;
+  /** @param {THREE.BufferGeometry} geo @param {THREE.Material} mat @param {number} x @param {number} y @param {number} z */
+  const add = (geo, mat, x, y, z) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    g.add(m);
+    return m;
+  };
   let top = 0;
-  if (type === 3) {
+  if (type === 5) {
+    // Spider: a dome on four bent legs.
+    for (const [lx, lz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const up = add(new THREE.CylinderGeometry(0.04, 0.04, 0.45, 5), dark, lx * 0.22, 0.55, lz * 0.22);
+      up.rotation.set(lz * 0.7, 0, -lx * 0.7);
+      add(new THREE.CylinderGeometry(0.035, 0.02, 0.6, 5), dark, lx * 0.42, 0.3, lz * 0.42);
+    }
+    add(new THREE.SphereGeometry(0.38, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), paint, 0, 0.62, 0);
+    add(new THREE.CylinderGeometry(0.38, 0.32, 0.12, 14), dark, 0, 0.58, 0);
+    for (const z of [-0.12, 0, 0.12]) add(new THREE.SphereGeometry(0.05, 6, 5), eye, 0.33, 0.75, z);
+    g.scale.setScalar(scale);
+    return g;
+  }
+  if (type === 6) {
+    // Hover orb: no legs at all, a glowing ring keeps it up.
+    add(new THREE.SphereGeometry(0.4, 16, 12), paint, 0, 1.1, 0);
+    const ring = add(new THREE.TorusGeometry(0.5, 0.05, 6, 24), eye, 0, 0.95, 0);
+    ring.rotation.x = Math.PI / 2;
+    add(new THREE.BoxGeometry(0.06, 0.12, 0.5), eye, 0.38, 1.18, 0);
+    add(new THREE.ConeGeometry(0.15, 0.3, 8), dark, 0, 0.6, 0).rotation.x = Math.PI;
+    g.scale.setScalar(scale);
+    return g;
+  }
+  if (type === 7) {
+    // Tank: a boxy body on two treads, claw arms in front.
+    for (const side of [-1, 1]) add(new THREE.BoxGeometry(0.8, 0.25, 0.18), dark, 0, 0.13, side * 0.28);
+    add(new THREE.BoxGeometry(0.6, 0.55, 0.45), paint, 0, 0.55, 0);
+    for (const side of [-1, 1]) {
+      add(new THREE.BoxGeometry(0.4, 0.06, 0.06), dark, 0.4, 0.6, side * 0.2);
+      add(new THREE.BoxGeometry(0.06, 0.16, 0.12), dark, 0.6, 0.58, side * 0.2);
+    }
+    top = 0.83;
+  } else if (type === 8) {
+    // Stilts: very long thin legs and a tiny body up high.
+    for (const side of [-1, 1]) add(new THREE.CylinderGeometry(0.03, 0.05, 1.6, 5), dark, 0, 0.8, side * 0.12);
+    add(new THREE.BoxGeometry(0.3, 0.35, 0.36), paint, 0, 1.78, 0);
+    for (const side of [-1, 1]) add(new THREE.CylinderGeometry(0.025, 0.025, 0.7, 5), dark, 0, 1.5, side * 0.22);
+    top = 1.96;
+  } else if (type === 9) {
+    // Robot dog: four legs, a long body, a wagging antenna tail.
+    for (const [lx, lz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) add(new THREE.CylinderGeometry(0.04, 0.05, 0.35, 5), dark, lx * 0.25, 0.18, lz * 0.12);
+    add(new THREE.BoxGeometry(0.7, 0.22, 0.28), paint, 0, 0.45, 0);
+    add(new THREE.BoxGeometry(0.28, 0.22, 0.24), paint, 0.42, 0.6, 0);
+    for (const side of [-1, 1]) add(new THREE.SphereGeometry(0.04, 6, 5), eye, 0.57, 0.64, side * 0.07);
+    for (const side of [-1, 1]) add(new THREE.ConeGeometry(0.05, 0.14, 4), dark, 0.38, 0.78, side * 0.08);
+    add(new THREE.CylinderGeometry(0.015, 0.015, 0.35, 4), dark, -0.42, 0.62, 0).rotation.z = 0.7;
+    add(new THREE.SphereGeometry(0.04, 6, 5), eye, -0.55, 0.75, 0);
+    g.scale.setScalar(scale * 0.9);
+    return g;
+  } else if (type === 3) {
     // Rolls on one wheel.
     const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.08, 8, 16), dark);
     wheel.position.y = 0.3;
@@ -131,7 +188,7 @@ export function createRobotMesh(seed) {
   }
 
   // One extra.
-  const extra = Math.floor(r(7) * 5);
+  const extra = Math.floor(r(7) * 9);
   if (extra === 0) {
     const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.4, 4), dark);
     ant.position.y = top + 0.2;
@@ -152,11 +209,26 @@ export function createRobotMesh(seed) {
     const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.45, 6), dark);
     pipe.position.set(-0.25, top - 0.2, 0.1);
     g.add(pipe);
-  } else {
+  } else if (extra === 4) {
     // Glowing visor stripe.
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.36), eye);
     visor.position.set(0.18, top - 0.25, 0);
     g.add(visor);
+  } else if (extra === 5) {
+    // Neon headphones.
+    const band = add(new THREE.TorusGeometry(0.2, 0.025, 4, 12, Math.PI), eye, 0, top - 0.15, 0);
+    band.rotation.y = Math.PI / 2;
+    for (const side of [-1, 1]) add(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 10), dark, 0, top - 0.2, side * 0.2).rotation.x = Math.PI / 2;
+  } else if (extra === 6) {
+    // Backpack with a little solar panel.
+    add(new THREE.BoxGeometry(0.18, 0.35, 0.3), dark, -0.3, top - 0.6, 0);
+    add(new THREE.BoxGeometry(0.02, 0.2, 0.3), eye, -0.4, top - 0.55, 0);
+  } else if (extra === 7) {
+    // Shopping bag in one hand.
+    add(new THREE.BoxGeometry(0.22, 0.25, 0.12), new THREE.MeshStandardMaterial({ color: PAINTS[Math.floor(r(9) * PAINTS.length)] }), 0.05, top * 0.45, 0.4);
+  } else {
+    // Cat ears, because why not.
+    for (const side of [-1, 1]) add(new THREE.ConeGeometry(0.07, 0.16, 4), paint, 0, top + 0.02, side * 0.1);
   }
   g.scale.setScalar(scale);
   return g;

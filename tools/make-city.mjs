@@ -126,6 +126,48 @@ const club = candidates.shift();
 const rest = candidates.filter((_, i) => i % 2 === 0);
 const shops = [club, ...rest].slice(0, shopKinds.length).map((l, i) => ({ kind: shopKinds[i], l, side: facing(l) }));
 
+// Landmarks: places you can recognise and steer by. Each takes a whole lot.
+// Some keep a building on all of it; others open up a forecourt you can drive across.
+const used = new Set(shops.map((sh) => sh.l));
+const free = lots.filter((l) => !used.has(l) && l.style !== 'house' && l.x1 - l.x0 >= 6 && l.y1 - l.y0 >= 6 && facing(l));
+const area = (l) => (l.x1 - l.x0 + 1) * (l.y1 - l.y0 + 1);
+const near = (l, px, py) => Math.hypot((l.x0 + l.x1) / 2 - px, (l.y0 + l.y1) / 2 - py);
+/** Takes the free lot closest to (px, py), so each landmark lands in its own part of town. */
+const take = (px, py) => {
+  free.sort((a, b) => near(a, px, py) - near(b, px, py));
+  return free.shift();
+};
+const landmarkPlan = [
+  ['hospital', 24, 50], ['police', 66, 20], ['hotel', 30, 14], ['cinema', 70, 30],
+  ['market', 110, 54], ['gym', 100, 48], ['temple', 30, 26], ['station', 112, 20],
+];
+const landmarks = landmarkPlan.map(([kind, px, py]) => ({ kind, l: take(px, py) })).filter((m) => m.l);
+for (const m of landmarks) {
+  const { l } = m;
+  m.side = facing(l);
+  const ix0 = l.x0 + 1, iy0 = l.y0 + 1, ix1 = l.x1 - 1, iy1 = l.y1 - 1;
+  // "Back" = the half away from the street the landmark faces.
+  const back = (share) => {
+    const w = ix1 - ix0 + 1, h = iy1 - iy0 + 1;
+    if (m.side === 'north') return [ix0, iy1 - Math.ceil(h * share) + 1, ix1, iy1];
+    if (m.side === 'south') return [ix0, iy0, ix1, iy0 + Math.ceil(h * share) - 1];
+    if (m.side === 'west') return [ix1 - Math.ceil(w * share) + 1, iy0, ix1, iy1];
+    return [ix0, iy0, ix0 + Math.ceil(w * share) - 1, iy1];
+  };
+  if (m.kind === 'market' || m.kind === 'station' || m.kind === 'temple') {
+    set(ix0, iy0, ix1, iy1, PLAZA);
+    if (m.kind === 'market') set(...back(0.5), BUILDING);
+    else if (m.kind === 'station') set(...back(0.25), BUILDING);
+    else {
+      const cx = Math.floor((ix0 + ix1) / 2), cy = Math.floor((iy0 + iy1) / 2);
+      set(cx - 1, cy - 1, cx + 1, cy + 1, BUILDING);
+    }
+  } else {
+    set(ix0, iy0, ix1, iy1, BUILDING);
+  }
+}
+process.stderr.write(landmarks.map((m) => `${m.kind} ${m.l.x0},${m.l.y0}-${m.l.x1},${m.l.y1} ${m.side}`).join('\n') + '\n');
+
 const walls = g.map((k) => (SOLID.has(k) ? 1 : 0));
 const ctr = (t) => t * T + T / 2;
 const poly = (pts) => pts.map(([x, y]) => ({ x: (x - pts[0][0]) * T, y: (y - pts[0][1]) * T }));
@@ -158,6 +200,10 @@ const map = {
     { id: 3, name: 'entities', type: 'objectgroup', draworder: 'topdown', x: 0, y: 0, opacity: 1, visible: true, objects: [
       obj(1, 'garage', 'spawn', ctr(10), ctr(4), { point: true, properties: [{ name: 'angle', type: 'float', value: 0 }] }),
       obj(2, 'node', 'node', ctr(66), ctr(39), { point: true }),
+      ...landmarks.map((m, i) => obj(60 + i, m.kind, 'landmark', m.l.x0 * T, m.l.y0 * T, {
+        width: (m.l.x1 - m.l.x0 + 1) * T, height: (m.l.y1 - m.l.y0 + 1) * T,
+        properties: [{ name: 'facing', type: 'string', value: m.side }],
+      })),
       ...shops.map((sh, i) => obj(10 + drones.length + i, sh.kind, 'shop', sh.l.x0 * T, sh.l.y0 * T, {
         width: (sh.l.x1 - sh.l.x0 + 1) * T, height: (sh.l.y1 - sh.l.y0 + 1) * T,
         properties: [{ name: 'facing', type: 'string', value: sh.side }],

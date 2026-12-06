@@ -12,6 +12,7 @@ import { droneBoost } from '../core/alert.js';
 import { speedOf } from '../core/car.js';
 import { buildCity, createRain } from './city.js';
 import { createSky } from './sky.js';
+import { createKitsView } from './kitsView.js';
 import { ROOF } from './tunnels.js';
 import { daylight, DAY } from '../core/daylight.js';
 import { neonEnvironment } from './textures.js';
@@ -47,6 +48,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
 document.getElementById('game')?.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -74,6 +76,7 @@ const city = buildCity(scene, def);
 const rain = createRain(scene);
 const actors = createActors(scene, run);
 const props = createPropsView(scene, run.props);
+const kits = createKitsView(scene, run.kits);
 const sky = createSky(scene, { hemi, sun: moon, bloom, city });
 // ?hour=0.75 jumps the clock to that point of the day cycle (0 = midnight-ish, 0.75 = noon).
 const hourOffset = Number(new URLSearchParams(location.search).get('hour') ?? 0) * DAY.length;
@@ -142,6 +145,11 @@ function onEvent(e) {
     case 'walkerHit':
       actors.burst(c.x, c.y, 1, C.ghost, 14);
       audio.boing();
+      break;
+    case 'repair':
+      actors.burst(e.x, e.y, 1.5, 0x3dff9a, 30);
+      audio.heal();
+      hud.toast(`REPARADO<small>+${Math.round(e.amount)} chasis</small>`, 1.2);
       break;
     case 'tunnel':
       if (e.inside && run.drones.some((d) => d.state === 'chase')) hud.toast('TÚNEL<small>los drones te pierden</small>', 1.4);
@@ -213,7 +221,12 @@ function tick(dt, now) {
 
   actors.sync(run, dt, now, droneBoost(run.wanted));
   props.sync(run.props);
+  kits.sync(run.kits, now);
   chase.update(run.car, dt);
+  if (overview) {
+    camera.position.set(...overview.from);
+    camera.lookAt(...overview.to);
+  }
   rain.update(camera.position, dt, isCovered(def, camera.position.x / S, camera.position.z / S));
   city.update(dt, now);
   sky.set(daylight(now + hourOffset));
@@ -229,6 +242,8 @@ function tick(dt, now) {
 // ?capture also turns off the real-time loop so a script can step frames at a fixed rate
 // and record smooth video even on a slow, GPU-less machine.
 let virtualNow = 0;
+/** Fixed camera for screenshots, set from the capture hook. @type {{ from: [number, number, number], to: [number, number, number] } | null} */
+let overview = null;
 let last = performance.now();
 function frame(/** @type {number} */ t) {
   const dt = Math.min(0.1, (t - last) / 1000);
@@ -248,6 +263,10 @@ if (!capture) requestAnimationFrame(frame);
         const ctl = input.controls();
         for (let t = 0; t < seconds; t += clock.step) stepEscape(run, ctl, clock.step).forEach(onEvent);
       }
+    : undefined,
+  /** Pins the camera somewhere (world units), for overview shots. Null gives it back to the car. */
+  view: capture
+    ? (/** @type {[number, number, number] | null} */ from, /** @type {[number, number, number]} */ to) => (overview = from ? { from, to } : null)
     : undefined,
   /** Moves the car, for recording shots of a given spot. */
   place: capture
