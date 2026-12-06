@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { loadZone } from '../core/zone.js';
+import { loadZone, isBuilding } from '../core/zone.js';
 import { createEscape, stepEscape, wantedLevel, activeCops } from '../core/escape.js';
 import { createClock, advance } from '../core/clock.js';
 import { droneBoost } from '../core/alert.js';
@@ -64,10 +64,12 @@ composer.addPass(new OutputPass());
 const lens = new ShaderPass(LensShader);
 composer.addPass(lens);
 
-const city = buildCity(scene, def.grid);
+const city = buildCity(scene, def);
 const rain = createRain(scene);
 const actors = createActors(scene, run);
-const chase = createChaseCamera(camera, def.grid);
+// The camera may float over water but never into a building.
+const camGrid = { ...def.grid, solid: Uint8Array.from(def.ground, (k) => (isBuilding(k) ? 1 : 0)) };
+const chase = createChaseCamera(camera, camGrid);
 const input = createInput();
 const hud = createHud();
 const audio = createAudio();
@@ -217,6 +219,10 @@ if (!capture) requestAnimationFrame(frame);
         const ctl = input.controls();
         for (let t = 0; t < seconds; t += clock.step) stepEscape(run, ctl, clock.step).forEach(onEvent);
       }
+    : undefined,
+  /** Moves the car, for recording shots of a given spot. */
+  place: capture
+    ? (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ angle) => Object.assign(run.car, { x, y, angle, vx: 0, vy: 0 })
     : undefined,
   snapshot: () => ({
     phase: run.phase,

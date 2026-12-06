@@ -2,17 +2,15 @@
 import * as THREE from 'three';
 import { S } from './space.js';
 import { C } from './palette.js';
-import { radialGlow } from './textures.js';
+import { radialGlow, hash } from './textures.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GROUND } from '../core/zone.js';
+import { groundTextures, createWater } from './ground.js';
+import { buildBuildings } from './buildings.js';
+import { buildShops } from './shops.js';
 
-/** @typedef {import('../core/grid.js').Grid} Grid */
-/** @typedef {{ x0: number, y0: number, x1: number, y1: number }} Rect  tile coords, inclusive */
 
-/** Deterministic pseudo-random in [0, 1) from two ints: the city looks the same every run. */
-export const hash = (/** @type {number} */ x, /** @type {number} */ y) => {
-  let h = (x * 374761393 + y * 668265263) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
+export { hash };
 
 /**
  * Facade texture: window rows with lit, dim and dark windows, plus a few lit floors.
@@ -50,158 +48,19 @@ function facadeTexture(seed, palette) {
   return t;
 }
 
-/** Advertising panels: invented brands, scrolled by updating the texture offset. */
-function adTexture(/** @type {string} */ text, /** @type {string} */ color, /** @type {boolean} */ vertical) {
-  const c = document.createElement('canvas');
-  c.width = vertical ? 64 : 256;
-  c.height = vertical ? 256 : 64;
-  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
-  g.fillStyle = '#05030a';
-  g.fillRect(0, 0, c.width, c.height);
-  g.strokeStyle = color;
-  g.lineWidth = 3;
-  g.strokeRect(3, 3, c.width - 6, c.height - 6);
-  g.fillStyle = color;
-  g.font = 'bold 34px sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  if (vertical) {
-    [...text.replace(/\s/g, '')].slice(0, 6).forEach((ch, i) => g.fillText(ch, 32, 30 + i * 40));
-  } else {
-    g.fillText(text, 128, 34);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/** Wet asphalt: dark base, lane dashes, crossings and puddle-ish roughness. */
-function groundTextures(/** @type {Grid} */ grid) {
-  const px = 32;
-  const W = grid.cols * px;
-  const H = grid.rows * px;
-  const solid = (/** @type {number} */ x, /** @type {number} */ y) => x < 0 || y < 0 || x >= grid.cols || y >= grid.rows || grid.solid[y * grid.cols + x] === 1;
-
-  const color = document.createElement('canvas');
-  color.width = W;
-  color.height = H;
-  const g = /** @type {CanvasRenderingContext2D} */ (color.getContext('2d'));
-  g.fillStyle = '#0b0c16';
-  g.fillRect(0, 0, W, H);
-  // Asphalt grain.
-  for (let i = 0; i < W * H * 0.02; i++) {
-    g.fillStyle = `rgba(${90 + Math.random() * 60},${90 + Math.random() * 60},140,${Math.random() * 0.08})`;
-    g.fillRect(Math.random() * W, Math.random() * H, 2, 2);
-  }
-  for (let y = 0; y < grid.rows; y++) {
-    for (let x = 0; x < grid.cols; x++) {
-      if (solid(x, y)) {
-        // Sidewalk: slightly lighter slab with a neon kerb toward the street.
-        g.fillStyle = '#14152a';
-        g.fillRect(x * px, y * px, px, px);
-        g.fillStyle = 'rgba(122, 92, 255, 0.9)';
-        if (!solid(x, y + 1)) g.fillRect(x * px, (y + 1) * px - 2, px, 2);
-        if (!solid(x, y - 1)) g.fillRect(x * px, y * px, px, 2);
-        if (!solid(x + 1, y)) g.fillRect((x + 1) * px - 2, y * px, 2, px);
-        if (!solid(x - 1, y)) g.fillRect(x * px, y * px, 2, px);
-        continue;
-      }
-      // Lane dashes down the middle tile of each 3-wide road.
-      g.fillStyle = 'rgba(200, 210, 255, 0.35)';
-      const horiz = solid(x, y - 2) && !solid(x, y - 1) && !solid(x, y + 1) && solid(x, y + 2);
-      const vert = solid(x - 2, y) && !solid(x - 1, y) && !solid(x + 1, y) && solid(x + 2, y);
-      if (horiz && x % 2 === 0) g.fillRect(x * px + 4, y * px + px / 2 - 1, px - 8, 2);
-      if (vert && y % 2 === 0) g.fillRect(x * px + px / 2 - 1, y * px + 4, 2, px - 8);
-      // Zebra crossings where a road meets an intersection.
-      const zebraH = !solid(x, y - 1) && !solid(x, y + 1) && solid(x - 1, y - 2) === false && (solid(x - 1, y) || solid(x + 1, y));
-      if (zebraH && hash(x, y) > 0.7) {
-        g.fillStyle = 'rgba(220, 220, 255, 0.18)';
-        for (let k = 0; k < 4; k++) g.fillRect(x * px + 3 + k * 8, y * px + 4, 4, px - 8);
-      }
-    }
-  }
-  // Arrows and AXIOM markings painted on a few street tiles.
-  g.font = 'bold 18px sans-serif';
-  g.fillStyle = 'rgba(255, 46, 136, 0.25)';
-  for (let i = 0; i < 40; i++) {
-    const x = Math.floor(hash(i, 7) * grid.cols);
-    const y = Math.floor(hash(7, i) * grid.rows);
-    if (!solid(x, y)) g.fillText('AXIOM', x * px - 10, y * px + 20);
-  }
-
-  // Roughness: puddles are smooth (dark), dry asphalt is rough (light).
-  const rough = document.createElement('canvas');
-  rough.width = W / 4;
-  rough.height = H / 4;
-  const r = /** @type {CanvasRenderingContext2D} */ (rough.getContext('2d'));
-  r.fillStyle = '#b0b0b0';
-  r.fillRect(0, 0, rough.width, rough.height);
-  for (let i = 0; i < 260; i++) {
-    const cx = hash(i, 1) * rough.width;
-    const cy = hash(1, i) * rough.height;
-    const rad = 4 + hash(i, i) * 18;
-    const grad = r.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    grad.addColorStop(0, '#101010');
-    grad.addColorStop(1, 'rgba(16,16,16,0)');
-    r.fillStyle = grad;
-    r.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
-  }
-  const map = new THREE.CanvasTexture(color);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
-  const roughnessMap = new THREE.CanvasTexture(rough);
-  return { map, roughnessMap };
-}
-
-/** Splits the solid tiles into 4-connected blocks, each with its bounding box and whether it is a full rectangle. */
-function findBlocks(/** @type {Grid} */ grid) {
-  const seen = new Uint8Array(grid.cols * grid.rows);
-  /** @type {(Rect & { full: boolean, cells: number[] })[]} */
-  const blocks = [];
-  for (let i = 0; i < seen.length; i++) {
-    if (!grid.solid[i] || seen[i]) continue;
-    const cells = [];
-    const stack = [i];
-    seen[i] = 1;
-    let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
-    while (stack.length) {
-      const k = /** @type {number} */ (stack.pop());
-      cells.push(k);
-      const x = k % grid.cols;
-      const y = (k - x) / grid.cols;
-      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-        if (nx < 0 || ny < 0 || nx >= grid.cols || ny >= grid.rows) continue;
-        const j = ny * grid.cols + nx;
-        if (grid.solid[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
-      }
-    }
-    blocks.push({ x0, y0, x1, y1, full: cells.length === (x1 - x0 + 1) * (y1 - y0 + 1), cells });
-  }
-  return blocks;
-}
-
-const STYLES = [
-  ['#7a5cff', '#3a4a9a', '#ffb547'],
-  ['#3ef0ff', '#1d4a6a', '#9fe8ff'],
-  ['#ff2e88', '#5a2a6a', '#ffb547'],
-  ['#ffb547', '#6a4a2a', '#7a5cff'],
-];
-const RIMS = [C.violet, C.ghost, C.axiom, C.amber];
-const ADS = ['AXIOM', 'OBEY', 'DELTA·NET', 'SYNTH', 'HYPER 9', 'NOODLE', 'VOLT', 'ZERO'];
-
 /**
  * Builds the static city and returns an update function for what moves in it
- * (blinking beacons, scrolling ads, air traffic).
+ * (blinking beacons, flickering signs, water, air traffic).
  * @param {THREE.Scene} scene
- * @param {Grid} grid
+ * @param {import('../core/zone.js').ZoneDef} def
  */
-export function buildCity(scene, grid) {
+export function buildCity(scene, def) {
+  const { grid } = def;
   const tile = grid.tile * S;
   const W = grid.cols * tile;
   const D = grid.rows * tile;
 
-  const { map, roughnessMap } = groundTextures(grid);
+  const { map, roughnessMap } = groundTextures(def);
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
     new THREE.MeshStandardMaterial({ map, roughnessMap, roughness: 1, metalness: 0.7, envMapIntensity: 1.4 }),
@@ -210,99 +69,9 @@ export function buildCity(scene, grid) {
   ground.position.set(W / 2, 0, D / 2);
   scene.add(ground);
 
-  const facades = STYLES.map((p, i) => facadeTexture(i * 17 + 3, p));
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  /** @type {number[]} */
-  const rimPts = [];
-  /** @type {{ mesh: THREE.Mesh, speed: number }[]} */
-  const ads = [];
-  /** @type {THREE.Vector3[]} */
-  const beacons = [];
-
-  /** One tower: a box with a facade, a neon rim on top and maybe an antenna. */
-  const tower = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ w, /** @type {number} */ d, /** @type {number} */ base, /** @type {number} */ h, /** @type {number} */ seed) => {
-    const style = Math.floor(hash(seed, 5) * STYLES.length);
-    const tex = facades[style].clone();
-    tex.repeat.set(Math.max(1, Math.round(w / 3)), h / 8);
-    tex.offset.set(hash(seed, 9), hash(9, seed));
-    tex.needsUpdate = true;
-    const m = new THREE.Mesh(box, new THREE.MeshStandardMaterial({
-      color: 0x0c0e1c, roughness: 0.4, metalness: 0.8,
-      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 1.6,
-    }));
-    m.scale.set(w, h, d);
-    m.position.set(x, base + h / 2, z);
-    scene.add(m);
-    const y = base + h;
-    const x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2;
-    rimPts.push(x0, y, z0, x1, y, z0, x1, y, z0, x1, y, z1, x1, y, z1, x0, y, z1, x0, y, z1, x0, y, z0);
-    if (hash(seed, 3) > 0.55) {
-      const ah = 3 + hash(seed, 4) * 6;
-      const ant = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: 0x222438, metalness: 0.9, roughness: 0.4 }));
-      ant.scale.set(0.15, ah, 0.15);
-      ant.position.set(x, y + ah / 2, z);
-      scene.add(ant);
-      beacons.push(new THREE.Vector3(x, y + ah, z));
-    }
-    return { style, top: y };
-  };
-
-  for (const b of findBlocks(grid)) {
-    const x0 = b.x0 * tile, z0 = b.y0 * tile;
-    const bw = (b.x1 - b.x0 + 1) * tile, bd = (b.y1 - b.y0 + 1) * tile;
-    const border = b.x0 === 0 || b.y0 === 0 || b.x1 === grid.cols - 1 || b.y1 === grid.rows - 1;
-    if (border) {
-      // Map edge: a continuous wall of low buildings, split into chunks.
-      for (const k of b.cells) {
-        const cx = k % grid.cols, cy = (k - cx) / grid.cols;
-        tower((cx + 0.5) * tile, (cy + 0.5) * tile, tile, tile, 0, 8 + hash(cx, cy) * 10, cx * 1000 + cy);
-      }
-      continue;
-    }
-    if (!b.full) {
-      for (const k of b.cells) {
-        const cx = k % grid.cols, cy = (k - cx) / grid.cols;
-        tower((cx + 0.5) * tile, (cy + 0.5) * tile, tile, tile, 0, 10 + hash(cx, cy) * 14, cx * 1000 + cy);
-      }
-      continue;
-    }
-    // Full block: a podium over the whole footprint, then 1-3 setback towers on top.
-    const seed = b.x0 * 977 + b.y0;
-    const podium = 3 + hash(seed, 1) * 3;
-    tower(x0 + bw / 2, z0 + bd / 2, bw, bd, 0, podium, seed);
-    const n = 1 + Math.floor(hash(seed, 2) * 3);
-    for (let i = 0; i < n; i++) {
-      const tw = bw * (0.35 + hash(seed, 10 + i) * 0.35);
-      const td = bd * (0.35 + hash(seed, 20 + i) * 0.35);
-      const tx = x0 + tw / 2 + 1 + hash(seed, 30 + i) * (bw - tw - 2);
-      const tz = z0 + td / 2 + 1 + hash(seed, 40 + i) * (bd - td - 2);
-      const th = 12 + Math.pow(hash(seed, 50 + i), 2) * 55;
-      const t = tower(tx, tz, tw, td, podium, th, seed + i * 7);
-      // Some towers get a second, narrower setback.
-      if (hash(seed, 60 + i) > 0.6) tower(tx, tz, tw * 0.6, td * 0.6, t.top, 6 + hash(seed, 70 + i) * 14, seed + i * 13);
-    }
-    // Ad panels on the podium faces that look onto the street.
-    for (let side = 0; side < 4; side++) {
-      if (hash(seed, 80 + side) > 0.45) continue;
-      const vertical = hash(seed, 90 + side) > 0.5;
-      const color = ['#3ef0ff', '#ff2e88', '#ffb547', '#7a5cff'][Math.floor(hash(seed, 100 + side) * 4)];
-      const tex = adTexture(ADS[Math.floor(hash(seed, 110 + side) * ADS.length)], color, vertical);
-      const pw = vertical ? 2 : 7, ph = vertical ? 7 : 2;
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
-      const along = 0.25 + hash(seed, 120 + side) * 0.5;
-      const yPos = podium + ph / 2 + 1 + hash(seed, 130 + side) * 6;
-      if (side === 0) { mesh.position.set(x0 + bw * along, yPos, z0 - 0.05); mesh.rotation.y = Math.PI; }
-      if (side === 1) { mesh.position.set(x0 + bw * along, yPos, z0 + bd + 0.05); }
-      if (side === 2) { mesh.position.set(x0 - 0.05, yPos, z0 + bd * along); mesh.rotation.y = -Math.PI / 2; }
-      if (side === 3) { mesh.position.set(x0 + bw + 0.05, yPos, z0 + bd * along); mesh.rotation.y = Math.PI / 2; }
-      scene.add(mesh);
-      ads.push({ mesh, speed: 0.6 + hash(seed, side) });
-    }
-  }
-
-  const rims = new THREE.BufferGeometry();
-  rims.setAttribute('position', new THREE.Float32BufferAttribute(rimPts, 3));
-  scene.add(new THREE.LineSegments(rims, new THREE.LineBasicMaterial({ color: C.violet, transparent: true, opacity: 0.7 })));
+  const water = createWater(scene, def, tile);
+  const { beacons } = buildBuildings(scene, def, tile);
+  const shops = buildShops(scene, def.shops, tile);
 
   // Red aviation beacons on the antennas.
   const beaconMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2040, toneMapped: false }), Math.max(1, beacons.length));
@@ -311,7 +80,9 @@ export function buildCity(scene, grid) {
   beaconMesh.count = beacons.length;
   scene.add(beaconMesh);
 
-  addStreetLights(scene, grid, tile);
+  addStreetLights(scene, def, tile);
+  addTrees(scene, def, tile);
+  addBridgeRails(scene, def, tile);
   addSkyline(scene, W, D);
   const traffic = addAirTraffic(scene, W, D);
 
@@ -321,34 +92,31 @@ export function buildCity(scene, grid) {
     /** @param {number} dt @param {number} now */
     update(dt, now) {
       beaconMesh.visible = Math.sin(now * 3) > -0.2;
-      for (const a of ads) {
-        // Ads flicker now and then, like cheap neon.
-        const m = /** @type {THREE.MeshBasicMaterial} */ (a.mesh.material);
-        m.color.setScalar(Math.sin(now * 23 * a.speed) > 0.97 ? 0.3 : 1);
-      }
+      shops.update(now);
+      water.update(now);
       traffic(dt);
     },
   };
 }
 
-/** Lamp posts along the kerbs, with a pool of light on the road under each. */
-function addStreetLights(/** @type {THREE.Scene} */ scene, /** @type {Grid} */ grid, /** @type {number} */ tile) {
-  const solid = (/** @type {number} */ x, /** @type {number} */ y) => x < 0 || y < 0 || x >= grid.cols || y >= grid.rows || grid.solid[y * grid.cols + x] === 1;
+/** Lamp posts on the sidewalks, leaning over the road, with a pool of light under each. */
+function addStreetLights(/** @type {THREE.Scene} */ scene, /** @type {import('../core/zone.js').ZoneDef} */ def, /** @type {number} */ tile) {
+  const { cols, rows } = def.grid;
+  const at = (/** @type {number} */ x, /** @type {number} */ y) => (x < 0 || y < 0 || x >= cols || y >= rows ? GROUND.building : def.ground[y * cols + x]);
   /** @type {{ x: number, z: number, dx: number, dz: number, color: number }[]} */
   const lamps = [];
-  for (let y = 1; y < grid.rows - 1; y++) {
-    for (let x = 1; x < grid.cols - 1; x++) {
-      if (!solid(x, y) || (x + y) % 3 !== 0) continue;
+  for (let y = 1; y < rows - 1; y++) {
+    for (let x = 1; x < cols - 1; x++) {
+      if (at(x, y) !== GROUND.sidewalk || (x + y) % 4 !== 0) continue;
       const color = hash(x, y) > 0.7 ? C.axiom : hash(x, y) > 0.35 ? C.ghost : C.amber;
-      // One lamp per kerb tile at most, on whichever side faces a street.
       for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-        if (solid(x + dx, y + dz)) continue;
-        lamps.push({ x: (x + 0.5 + dx * 0.62) * tile, z: (y + 0.5 + dz * 0.62) * tile, dx, dz, color });
+        if (at(x + dx, y + dz) !== GROUND.road) continue;
+        lamps.push({ x: (x + 0.5 + dx * 0.35) * tile, z: (y + 0.5 + dz * 0.35) * tile, dx, dz, color });
         break;
       }
     }
   }
-  const n = lamps.length;
+  const n = Math.max(1, lamps.length);
   const poles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.15, 5, 0.15), new THREE.MeshStandardMaterial({ color: 0x1a1c2c, metalness: 0.9, roughness: 0.3 }), n);
   const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 0.15, 0.4), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n);
   const pools = new THREE.InstancedMesh(
@@ -360,16 +128,100 @@ function addStreetLights(/** @type {THREE.Scene} */ scene, /** @type {Grid} */ g
   const q = new THREE.Quaternion();
   const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
   const col = new THREE.Color();
+  const one = new THREE.Vector3(1, 1, 1);
   lamps.forEach((l, i) => {
     const rot = q.setFromEuler(new THREE.Euler(0, Math.atan2(-l.dz, l.dx), 0));
-    poles.setMatrixAt(i, m.compose(new THREE.Vector3(l.x, 2.5, l.z), rot, new THREE.Vector3(1, 1, 1)));
-    heads.setMatrixAt(i, m.compose(new THREE.Vector3(l.x + l.dx * 0.6, 5, l.z + l.dz * 0.6), rot, new THREE.Vector3(1, 1, 1)));
-    pools.setMatrixAt(i, m.compose(new THREE.Vector3(l.x + l.dx * 2.5, 0.04, l.z + l.dz * 2.5), flat, new THREE.Vector3(1, 1, 1)));
+    poles.setMatrixAt(i, m.compose(new THREE.Vector3(l.x, 2.5, l.z), rot, one));
+    heads.setMatrixAt(i, m.compose(new THREE.Vector3(l.x + l.dx * 0.6, 5, l.z + l.dz * 0.6), rot, one));
+    pools.setMatrixAt(i, m.compose(new THREE.Vector3(l.x + l.dx * 2.5, 0.04, l.z + l.dz * 2.5), flat, one));
     col.set(l.color);
     heads.setColorAt(i, col);
     pools.setColorAt(i, col);
   });
+  poles.count = heads.count = pools.count = lamps.length;
   scene.add(poles, heads, pools);
+}
+
+/**
+ * Tech trees: a dark metal trunk that splits in two, crowned by glowing crystals.
+ * Instanced, so hundreds of them cost three draw calls.
+ */
+function addTrees(/** @type {THREE.Scene} */ scene, /** @type {import('../core/zone.js').ZoneDef} */ def, /** @type {number} */ tile) {
+  const { cols, rows } = def.grid;
+  /** @type {{ x: number, z: number, s: number, c: number }[]} */
+  const trees = [];
+  const CROWNS = [0x3ef0ff, 0xff2e88, 0x8affc1, 0x7a5cff, 0xffb547];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const k = def.ground[y * cols + x];
+      const p = k === GROUND.grass ? 0.22 : k === GROUND.yard ? 0.18 : k === GROUND.plaza ? 0.03 : 0;
+      if (hash(x * 3, y * 5) >= p) continue;
+      trees.push({
+        x: (x + 0.2 + hash(x, y * 2) * 0.6) * tile,
+        z: (y + 0.2 + hash(x * 2, y) * 0.6) * tile,
+        s: (k === GROUND.yard ? 0.55 : 0.8) + hash(y, x) * 0.6,
+        c: CROWNS[Math.floor(hash(x + 1, y + 7) * 5)],
+      });
+    }
+  }
+  const n = Math.max(1, trees.length);
+  const trunkGeo = new THREE.CylinderGeometry(0.12, 0.22, 3, 6);
+  trunkGeo.translate(0, 1.5, 0);
+  const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x1b1d2a, metalness: 0.9, roughness: 0.35 }), n);
+  const crownGeo = new THREE.IcosahedronGeometry(1.3, 0);
+  crownGeo.translate(0, 3.6, 0);
+  const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0x101018, emissive: 0xffffff, emissiveIntensity: 0.9, metalness: 0.2, roughness: 0.3, flatShading: true }), n);
+  const haloGeo = new THREE.PlaneGeometry(5, 5);
+  haloGeo.rotateX(-Math.PI / 2);
+  const halos = new THREE.InstancedMesh(haloGeo, new THREE.MeshBasicMaterial({ map: radialGlow(), transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }), n);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const col = new THREE.Color();
+  trees.forEach((t, i) => {
+    q.setFromEuler(new THREE.Euler(0, hash(i, 3) * Math.PI, 0));
+    const s = new THREE.Vector3(t.s, t.s * (0.8 + hash(i, 4) * 0.6), t.s);
+    trunks.setMatrixAt(i, m.compose(new THREE.Vector3(t.x, 0, t.z), q, s));
+    crowns.setMatrixAt(i, m.compose(new THREE.Vector3(t.x, 0, t.z), q, s));
+    halos.setMatrixAt(i, m.compose(new THREE.Vector3(t.x, 0.06, t.z), q, new THREE.Vector3(t.s, 1, t.s)));
+    col.set(t.c);
+    crowns.setColorAt(i, col.clone().multiplyScalar(0.45));
+    halos.setColorAt(i, col);
+  });
+  trunks.count = crowns.count = halos.count = trees.length;
+  // Emissive comes from the instance colour: tint the crown by multiplying it in.
+  crowns.material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor;');
+  };
+  scene.add(trunks, crowns, halos);
+}
+
+/** Railings with neon strips wherever a road runs along water: the bridge over the lake. */
+function addBridgeRails(/** @type {THREE.Scene} */ scene, /** @type {import('../core/zone.js').ZoneDef} */ def, /** @type {number} */ tile) {
+  const { cols, rows } = def.grid;
+  const at = (/** @type {number} */ x, /** @type {number} */ y) => (x < 0 || y < 0 || x >= cols || y >= rows ? -1 : def.ground[y * cols + x]);
+  /** @type {THREE.BufferGeometry[]} */
+  const rails = [];
+  /** @type {THREE.BufferGeometry[]} */
+  const strips = [];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      if (at(x, y) !== GROUND.road) continue;
+      for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        if (at(x + dx, y + dy) !== GROUND.water) continue;
+        const cx = (x + 0.5 + dx * 0.48) * tile, cz = (y + 0.5 + dy * 0.48) * tile;
+        const w = dx ? 0.2 : tile, d = dx ? tile : 0.2;
+        const r = new THREE.BoxGeometry(w, 1.1, d);
+        r.translate(cx, 0.55, cz);
+        rails.push(r);
+        const s = new THREE.BoxGeometry(dx ? 0.22 : tile, 0.08, dx ? tile : 0.22);
+        s.translate(cx, 1.12, cz);
+        strips.push(s);
+      }
+    }
+  }
+  if (!rails.length) return;
+  scene.add(new THREE.Mesh(mergeGeometries(rails), new THREE.MeshStandardMaterial({ color: 0x20233a, metalness: 0.9, roughness: 0.3 })));
+  scene.add(new THREE.Mesh(mergeGeometries(strips), new THREE.MeshBasicMaterial({ color: C.ghost, toneMapped: false })));
 }
 
 /** A ring of far-away towers outside the playable map, softened by fog. */
