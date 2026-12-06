@@ -1,31 +1,13 @@
 // @ts-check
 import { createGrid, isSolidAt, hasLineOfSight } from './grid.js';
-import { createCar, updateCar } from './car.js';
-import { createDrone, updateDrone, resetDrone, hitDrone } from './drone.js';
-import { createWeapon, updateTrigger, updateBolts } from './weapon.js';
-import { createAlert, raiseAlert, coolAlert, droneBoost, alertLevel, ALERT } from './alert.js';
 
 /** @typedef {import('./grid.js').Grid} Grid */
 /** @typedef {import('./grid.js').Vec} Vec */
 
-const NODE_RADIUS = 24;
-
 /**
- * Zone definition: plain data parsed from a Tiled map. No Phaser, no state.
+ * Zone definition: plain data parsed from a Tiled map. No rendering, no state.
+ * The game rules that run on top of it live in escape.js.
  * @typedef {{ title: string, grid: Grid, spawn: Vec & { angle: number }, node: Vec, drones: { id: string, path: Vec[], loop: boolean }[] }} ZoneDef
- *
- * One run: drive from the garage to the node, hack it, bring the data back.
- * Getting caught on the way back loses the data: the raid has to be redone.
- * @typedef {'toNode' | 'returning' | 'done'} RunPhase
- * @typedef {{
- *   def: ZoneDef, car: import('./car.js').Car, drones: import('./drone.js').Drone[],
- *   weapon: import('./weapon.js').Weapon, alert: import('./alert.js').Alert,
- *   phase: RunPhase, timesCaught: number, time: number
- * }} Zone
- *
- * @typedef {{ type: 'alarm' | 'lost' | 'caught' | 'downed' | 'rebooted' | 'hit', by: string }
- *   | { type: 'crash', speed: number } | { type: 'shot' } | { type: 'alertLevel', level: number }
- *   | { type: 'nodeHacked' } | { type: 'delivered' }} ZoneEvent
  */
 
 /**
@@ -118,91 +100,4 @@ export function isReachable(grid, from, to) {
     }
   }
   return false;
-}
-
-/**
- * @param {ZoneDef} def
- * @param {number} alert starting alert, carried over between runs (AXIOM remembers)
- * @returns {Zone}
- */
-export function createZone(def, alert = 0) {
-  return {
-    def,
-    car: createCar(def.spawn.x, def.spawn.y, def.spawn.angle),
-    drones: def.drones.map((d) => createDrone(d.id, d.path, d.loop)),
-    weapon: createWeapon(),
-    alert: createAlert(alert),
-    phase: 'toNode',
-    timesCaught: 0,
-    time: 0,
-  };
-}
-
-/** Drones currently chasing you. */
-export function heat(/** @type {Zone} */ z) {
-  return z.drones.filter((d) => d.state === 'chase').length;
-}
-
-/** @param {Zone} z @param {Vec} p */
-const near = (z, p) => Math.hypot(z.car.x - p.x, z.car.y - p.y) <= NODE_RADIUS;
-
-/**
- * Advances the zone by one fixed step.
- * @param {Zone} z mutated
- * @param {import('./car.js').Controls} ctl
- * @param {number} dt
- * @returns {ZoneEvent[]}
- */
-export function stepZone(z, ctl, dt) {
-  /** @type {ZoneEvent[]} */
-  const events = [];
-  if (z.phase === 'done') return events;
-  z.time += dt;
-
-  const levelBefore = alertLevel(z.alert);
-  const impact = updateCar(z.car, ctl, z.def.grid, dt);
-  if (impact > 60) events.push({ type: 'crash', speed: impact });
-
-  if (updateTrigger(z.weapon, z.car, Boolean(ctl.fire), dt)) events.push({ type: 'shot' });
-  for (const d of updateBolts(z.weapon, z.def.grid, z.drones, (d) => d.state !== 'downed', dt)) {
-    events.push({ type: 'hit', by: d.id });
-    const e = hitDrone(d, z.car);
-    if (e) events.push({ type: e, by: d.id });
-  }
-
-  const boost = droneBoost(z.alert);
-  let caught = false;
-  for (const d of z.drones) {
-    const e = updateDrone(d, z.car, z.def.grid, dt, boost);
-    if (e) events.push({ type: e, by: d.id });
-    if (e === 'caught') caught = true;
-  }
-
-  for (const e of events) {
-    if (e.type === 'alarm') raiseAlert(z.alert, ALERT.alarm);
-    if (e.type === 'downed') raiseAlert(z.alert, ALERT.downed);
-  }
-  coolAlert(z.alert, heat(z) > 0, dt);
-  const levelAfter = alertLevel(z.alert);
-  if (levelAfter !== levelBefore) events.push({ type: 'alertLevel', level: levelAfter });
-
-  if (caught) {
-    // Towed back to the garage. Whatever you were carrying is gone; the alert stays.
-    z.timesCaught++;
-    z.phase = 'toNode';
-    z.car = createCar(z.def.spawn.x, z.def.spawn.y, z.def.spawn.angle);
-    z.weapon = createWeapon();
-    z.drones.forEach(resetDrone);
-    return events;
-  }
-
-  if (z.phase === 'toNode' && near(z, z.def.node)) {
-    z.phase = 'returning';
-    events.push({ type: 'nodeHacked' });
-  } else if (z.phase === 'returning' && near(z, z.def.spawn) && heat(z) === 0) {
-    // You can't lead the police home: lose them first.
-    z.phase = 'done';
-    events.push({ type: 'delivered' });
-  }
-  return events;
 }

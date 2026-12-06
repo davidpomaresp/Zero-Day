@@ -4,9 +4,10 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { createZone, loadZone, stepZone, heat } from '../core/zone.js';
+import { loadZone } from '../core/zone.js';
+import { createEscape, stepEscape, wantedLevel, activeCops } from '../core/escape.js';
 import { createClock, advance } from '../core/clock.js';
-import { alertLevel, droneBoost } from '../core/alert.js';
+import { droneBoost } from '../core/alert.js';
 import { speedOf } from '../core/car.js';
 import { buildCity, createRain } from './city.js';
 import { neonEnvironment } from './textures.js';
@@ -22,7 +23,20 @@ import zoneMap from '../data/zones/neon-delta.json';
 
 // Three.js only draws, plays sound and reads keys. Every rule lives in src/core.
 const def = loadZone(/** @type {any} */ (zoneMap));
-let zone = createZone(def);
+const params = new URLSearchParams(location.search);
+// ?capture plays a fixed seed so recordings and tests are repeatable; ?solo empties the city of police.
+const capture = params.has('capture');
+const police = !params.has('solo');
+const newRun = () => createEscape(def, { seed: capture ? 1 : (Math.random() * 2 ** 31) | 0, police });
+let run = newRun();
+
+const BEST_KEY = 'zero-day.best';
+let best = 0;
+try {
+  best = Number(localStorage.getItem(BEST_KEY)) || 0;
+} catch {
+  // Private mode or blocked storage: the record just won't survive a reload.
+}
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -52,7 +66,7 @@ composer.addPass(lens);
 
 const city = buildCity(scene, def.grid);
 const rain = createRain(scene);
-const actors = createActors(scene, zone);
+const actors = createActors(scene, run);
 const chase = createChaseCamera(camera, def.grid);
 const input = createInput();
 const hud = createHud();
@@ -66,70 +80,123 @@ addEventListener('resize', () => {
   composer.setSize(innerWidth, innerHeight);
 });
 
-/** @param {import('../core/zone.js').ZoneEvent} e */
+const LEVEL_TEXT = ['', 'LA POLICÍA TE BUSCA', 'REFUERZOS EN CAMINO', 'PATRULLAS RÁPIDAS', 'TODA LA CIUDAD TE BUSCA', 'MÁXIMA ALERTA'];
+
+/** @param {import('../core/escape.js').EscapeEvent} e */
 function onEvent(e) {
-  const c = zone.car;
-  const droneById = (/** @type {string} */ id) => zone.drones.find((d) => d.id === id);
+  const c = run.car;
+  const copById = (/** @type {string} */ id) => run.cops.find((k) => k.id === id)?.car;
+  const droneById = (/** @type {string} */ id) => run.drones.find((d) => d.id === id);
   switch (e.type) {
     case 'crash':
       chase.kick(Math.min(0.8, e.speed / 300));
       actors.burst(c.x, c.y, 0.6, C.amber, Math.min(30, Math.round(e.speed / 10)));
       audio.crash(e.speed);
       break;
+    case 'ram':
+      chase.kick(Math.min(1, e.speed / 250));
+      actors.burst((c.x + (copById(e.by)?.x ?? c.x)) / 2, (c.y + (copById(e.by)?.y ?? c.y)) / 2, 0.8, C.amber, 25);
+      audio.crash(e.speed * 1.5);
+      break;
     case 'shot':
       audio.shot();
       break;
     case 'hit': {
+      const k = copById(e.by);
+      if (k) actors.burst(k.x, k.y, 1, C.ghost, 12);
+      break;
+    }
+    case 'wrecked': {
+      const k = copById(e.by);
+      if (k) {
+        actors.burst(k.x, k.y, 1, C.amber, 90);
+        actors.burst(k.x, k.y, 2, C.axiom, 40);
+      }
+      chase.kick(0.5);
+      audio.boom();
+      hud.toast(`PATRULLA FUERA<small>+${250 * (1 + wantedLevel(run))}</small>`, 1.2);
+      break;
+    }
+    case 'takedown':
+      hud.toast('¡EMBESTIDA!', 1.2);
+      break;
+    case 'droneHit': {
       const d = droneById(e.by);
       if (d) actors.burst(d.x, d.y, 5, C.ghost, 10);
       break;
     }
-    case 'downed': {
+    case 'droneDown': {
       const d = droneById(e.by);
       if (d) actors.burst(d.x, d.y, 5, C.axiom, 60);
       chase.kick(0.4);
       audio.downed();
       break;
     }
+    case 'zap':
+      chase.kick(0.3);
+      actors.burst(c.x, c.y, 1, C.axiom, 20);
+      audio.downed();
+      break;
     case 'alarm':
       audio.alarm();
       break;
-    case 'caught':
+    case 'level':
+      if (e.level > 0) hud.toast(`${'★'.repeat(e.level)}<small>${LEVEL_TEXT[e.level]}</small>`, 2.2);
+      audio.alarm();
+      break;
+    case 'busted':
+    case 'destroyed':
+      if (e.type === 'destroyed') {
+        actors.burst(c.x, c.y, 1, C.amber, 150);
+        actors.burst(c.x, c.y, 2, C.ghost, 60);
+        audio.boom();
+      }
       chase.kick(1);
-      hud.banner('');
-      break;
-    case 'nodeHacked':
-      actors.burst(zone.def.node.x, zone.def.node.y, 1, C.ghost, 80);
-      break;
-    case 'delivered':
-      hud.banner(`DATOS ENTREGADOS<br><small>${zone.time.toFixed(1)} s · te pillaron ${zone.timesCaught}× · R para repetir</small>`);
+      endRun(e.type === 'busted' ? 'DETENIDO' : 'DESTRUIDO');
       break;
   }
+}
+
+/** @param {string} title */
+function endRun(title) {
+  const record = run.score > best;
+  best = Math.max(best, run.score);
+  try {
+    localStorage.setItem(BEST_KEY, String(Math.floor(best)));
+  } catch {
+    // ignore, see above
+  }
+  const s = Math.floor(run.time);
+  hud.banner(
+    `${title}<br><b>${Math.floor(run.score).toLocaleString('es-ES')}</b>${record ? ' · ¡RÉCORD!' : ''}` +
+      `<small><br>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} huyendo · ${run.wrecks} patrullas fuera · R para volver a huir</small>`,
+  );
 }
 
 /** One rendered frame. @param {number} dt seconds @param {number} now seconds */
 function tick(dt, now) {
   if (input.took('KeyR')) {
-    zone = createZone(def, zone.alert.value);
+    run = newRun();
     hud.banner('');
   }
   const ctl = input.controls();
-  advance(clock, dt, (step) => stepZone(zone, ctl, step).forEach(onEvent));
+  advance(clock, dt, (step) => stepEscape(run, ctl, step).forEach(onEvent));
 
-  actors.sync(zone, dt, now, droneBoost(zone.alert));
-  chase.update(zone.car, dt);
+  actors.sync(run, dt, now, droneBoost(run.wanted));
+  chase.update(run.car, dt);
   rain.update(camera.position, dt);
   city.update(dt, now);
   lens.uniforms.time.value = now;
-  lens.uniforms.speed.value = Math.min(1, speedOf(zone.car) / 300);
-  hud.update(zone);
-  audio.engine(speedOf(zone.car), ctl.throttle > 0);
+  lens.uniforms.speed.value = Math.min(1, speedOf(run.car) / 300);
+  hud.update(run, best, dt);
+  audio.engine(speedOf(run.car), ctl.throttle > 0 && run.phase === 'running');
+  const nearest = Math.min(Infinity, ...run.cops.filter((k) => k.state === 'chase').map((k) => Math.hypot(k.car.x - run.car.x, k.car.y - run.car.y)));
+  audio.siren(nearest, now);
   composer.render();
 }
 
-// ?capture turns off the real-time loop so a script can step frames at a fixed rate
+// ?capture also turns off the real-time loop so a script can step frames at a fixed rate
 // and record smooth video even on a slow, GPU-less machine.
-const capture = new URLSearchParams(location.search).has('capture');
 let virtualNow = 0;
 let last = performance.now();
 function frame(/** @type {number} */ t) {
@@ -148,16 +215,18 @@ if (!capture) requestAnimationFrame(frame);
   simulate: capture
     ? (/** @type {number} */ seconds) => {
         const ctl = input.controls();
-        for (let t = 0; t < seconds; t += clock.step) stepZone(zone, ctl, clock.step).forEach(onEvent);
+        for (let t = 0; t < seconds; t += clock.step) stepEscape(run, ctl, clock.step).forEach(onEvent);
       }
     : undefined,
   snapshot: () => ({
-    phase: zone.phase,
-    timesCaught: zone.timesCaught,
-    heat: heat(zone),
-    alert: { value: zone.alert.value, level: alertLevel(zone.alert) },
-    bolts: zone.weapon.bolts.length,
-    car: { x: zone.car.x, y: zone.car.y, angle: zone.car.angle, speed: speedOf(zone.car) },
-    drones: zone.drones.map((d) => ({ id: d.id, x: d.x, y: d.y, state: d.state, suspicion: d.suspicion, hp: d.hp })),
+    phase: run.phase,
+    time: run.time,
+    score: run.score,
+    hp: run.hp,
+    wanted: wantedLevel(run),
+    cops: activeCops(run),
+    bolts: run.weapon.bolts.length,
+    car: { x: run.car.x, y: run.car.y, angle: run.car.angle, speed: speedOf(run.car) },
+    police: run.cops.map((k) => ({ x: k.car.x, y: k.car.y, state: k.state })),
   }),
 };

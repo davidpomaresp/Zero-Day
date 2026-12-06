@@ -1,9 +1,9 @@
 // @ts-check
 
 /**
- * AXIOM's alert: one global number for how loud you've been.
- * Noise raises it, quiet time lowers it, and every level makes the police tougher.
- * In H4 crossing a threshold will also trigger the attack on the garage.
+ * AXIOM's alert: one global number for how wanted you are, shown as 0-5 stars.
+ * Noise raises it and every level makes the police tougher.
+ * The endless escape only ever raises it (see escape.js).
  */
 export const ALERT = Object.freeze({
   max: 100,

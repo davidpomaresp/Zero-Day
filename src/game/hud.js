@@ -1,31 +1,48 @@
 // @ts-check
-import { heat } from '../core/zone.js';
-import { alertLevel } from '../core/alert.js';
+import { wantedLevel, activeCops, ESCAPE } from '../core/escape.js';
 import { speedOf } from '../core/car.js';
 
 /** DOM overlay. Text is plain HTML: crisp at any resolution and easy to style. */
 export function createHud() {
   const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
-  const objective = $('objective');
+  const score = $('score');
+  const best = $('best');
+  const time = $('time');
   const speed = $('speed');
-  const alert = $('alert');
+  const wanted = $('wanted');
   const chase = $('chase');
+  const hp = $('hp');
   const banner = $('banner');
+  const toast = $('toast');
+  let toastFor = 0;
   return {
-    /** @param {import('../core/zone.js').Zone} z */
-    update(z) {
-      const h = heat(z);
-      objective.textContent = { toNode: 'Llega al nodo', returning: h ? 'Despista a la policía' : 'Vuelve al garaje', done: 'Hecho' }[z.phase];
-      speed.textContent = String(Math.round(speedOf(z.car) * 0.6));
-      const level = alertLevel(z.alert);
-      alert.innerHTML = Array.from({ length: 5 }, (_, i) => `<i class="${i < level ? 'on' : ''}"></i>`).join('');
-      chase.textContent = h ? `PERSECUCIÓN ×${h}` : '';
+    /** @param {import('../core/escape.js').Escape} e @param {number} bestScore @param {number} dt */
+    update(e, bestScore, dt) {
+      score.textContent = Math.floor(e.score).toLocaleString('es-ES');
+      best.textContent = Math.floor(Math.max(bestScore, e.score)).toLocaleString('es-ES');
+      const s = Math.floor(e.time);
+      time.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      speed.textContent = String(Math.round(speedOf(e.car) * 0.6));
+      const level = wantedLevel(e);
+      wanted.innerHTML = Array.from({ length: 5 }, (_, i) => `<i class="${i < level ? 'on' : ''}"></i>`).join('');
+      const n = activeCops(e);
+      chase.textContent = n ? `PATRULLAS ×${n}` : '';
+      hp.style.width = `${(e.hp / ESCAPE.hp) * 100}%`;
+      hp.classList.toggle('low', e.hp < 30);
       document.body.classList.toggle('hot', level >= 3);
+      toastFor -= dt;
+      toast.hidden = toastFor <= 0;
     },
-    /** @param {string} text */
-    banner(text) {
-      banner.innerHTML = text;
-      banner.hidden = !text;
+    /** @param {string} html */
+    banner(html) {
+      banner.innerHTML = html;
+      banner.hidden = !html;
+    },
+    /** Short message in the middle of the screen. @param {string} html */
+    toast(html, seconds = 1.6) {
+      toast.innerHTML = html;
+      toastFor = seconds;
+      toast.hidden = false;
     },
   };
 }
