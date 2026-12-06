@@ -2,7 +2,7 @@
 
 Un arcade de persecuciones en 3D en una ciudad futurista controlada por una IA, AXIOM. Conduces un coche que también dispara, y la policía robot de AXIOM va a por ti cada vez con más fuerza.
 
-Ahora mismo es un prototipo: una zona de la ciudad, drones policía que patrullan, te ven, te persiguen y se pueden derribar, y un objetivo de ir a un nodo y volver. El modo de huida sin fin con puntuación es lo siguiente que voy a hacer.
+El modo de juego es una huida sin fin: aguantas todo lo que puedas mientras suben las estrellas de busca y captura y llegan más patrullas, cada vez más rápidas. Todavía es un prototipo con una sola zona de la ciudad.
 
 ![Persecución](docs/persecucion.gif)
 
@@ -13,7 +13,9 @@ Ahora mismo es un prototipo: una zona de la ciudad, drones policía que patrulla
 - **X**: disparo de energía
 - **R**: reiniciar
 
-Los drones patrullan con un cono de visión. Si te ven un rato se les llena el indicador y empiezan a perseguirte. Puedes dispararles: tres impactos dejan a uno fuera de juego unos segundos. Pero hace ruido. Cada alarma y cada dron derribado suben la alerta de AXIOM (de 0 a 5), y con más alerta los drones ven más lejos y vuelan más rápido. A tope te alcanzan aunque vayas a fondo.
+Los puntos suben cada segundo que sigues libre, y más rápido cuantas más estrellas tienes. Las estrellas suben solas con el tiempo y también cuando te defiendes: cada patrulla que destrozas da muchos puntos pero trae más policía. Con cada estrella hay más coches a la vez y van más rápido; con cinco van casi tan rápido como tú.
+
+Las patrullas te embisten y cada golpe quita chasis. Tres disparos dejan una fuera de juego, y si la embistes tú de frente y a fondo también. Por encima vuelan drones que te persiguen y te dan descargas si se te pegan. La partida acaba si te quedas sin chasis o si te paras con dos patrullas encima unos segundos. El récord se guarda en el navegador.
 
 ## Arrancarlo
 
@@ -31,8 +33,10 @@ Lo que más me gusta de la arquitectura es que el juego se simula en 2D aunque s
 
 - [`src/core/car.js`](src/core/car.js): física arcade del coche. Separo la velocidad en una parte hacia delante (motor, frenos) y otra lateral (agarre). Con poco agarre, derrapa.
 - [`src/core/grid.js`](src/core/grid.js): una rejilla que sirve para las colisiones, para la línea de visión de los drones y para que la cámara no atraviese edificios.
-- [`src/core/drone.js`](src/core/drone.js): máquina de estados de la policía (patrulla, sospecha, persecución, derribado).
-- [`src/core/alert.js`](src/core/alert.js): la alerta global que endurece a la policía.
-- [`src/core/zone.js`](src/core/zone.js): carga los mapas de [Tiled](https://www.mapeditor.org/) y los valida. Si un mapa tiene el objetivo inaccesible o una ruta de dron que atraviesa un edificio, fallan los tests en vez de fallar el juego.
+- [`src/core/escape.js`](src/core/escape.js): las reglas de la huida: oleadas, daño, choques entre coches, puntuación y fin de partida. Usa una semilla, así que la misma semilla juega exactamente la misma partida (muy útil para los tests).
+- [`src/core/cop.js`](src/core/cop.js) y [`src/core/flow.js`](src/core/flow.js): la IA de las patrullas. En vez de buscar un camino para cada coche, hago una sola búsqueda en anchura desde tu posición y guardo la distancia de cada casilla de calle hasta ti. Cada patrulla solo tiene que ir "cuesta abajo" en ese mapa, y lo recalculo solo cuando cambias de casilla. Si te ve, deja el mapa y apunta a donde vas a estar.
+- [`src/core/drone.js`](src/core/drone.js): máquina de estados de los drones (patrulla, sospecha, persecución, derribado).
+- [`src/core/alert.js`](src/core/alert.js): el nivel de busca y captura.
+- [`src/core/zone.js`](src/core/zone.js): carga los mapas de [Tiled](https://www.mapeditor.org/) y los valida. Si un mapa tiene zonas inaccesibles o una ruta de dron que atraviesa un edificio, fallan los tests en vez de fallar el juego.
 - [`src/game/chaseCamera.js`](src/game/chaseCamera.js): cámara de persecución que se aleja y abre el ángulo con la velocidad.
 - La simulación avanza con paso fijo (`src/core/clock.js`), así que va igual a 30 o a 144 Hz.

@@ -263,6 +263,12 @@ export function createActors(scene, run) {
       // Lean into turns and drifts.
       const side = c.vx * -Math.sin(c.angle) + c.vy * Math.cos(c.angle);
       car.rotation.x = THREE.MathUtils.clamp(side * 0.002, -0.18, 0.18);
+      if (z.phase === 'destroyed') {
+        // Dead on the ground, smoking.
+        car.position.y = 0;
+        car.rotation.x = 0.3;
+        if (Math.random() < 0.5) this.burst(c.x, c.y, 1.2, Math.random() < 0.3 ? C.amber : 0x444a66, 1);
+      }
       car.updateMatrixWorld();
       trails.update(car, Math.hypot(c.vx, c.vy));
 
