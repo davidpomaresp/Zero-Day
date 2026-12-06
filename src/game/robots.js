@@ -41,7 +41,7 @@ export function bake(group) {
 }
 const LIT = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.4, side: THREE.DoubleSide });
 // Robots glow faintly in their own paint colour, so the crowd reads at night.
-LIT.onBeforeCompile = (shader) => {
+LIT.onBeforeCompile = (/** @type {{ fragmentShader: string }} */ shader) => {
   shader.fragmentShader = shader.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive + vColor * 0.35;');
 };
 const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });

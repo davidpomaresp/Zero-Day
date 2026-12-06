@@ -138,7 +138,7 @@ export function buildBuildings(scene, def, tile) {
   const looks = [
     ...TOWER_PALETTES.map((p, i) => facadeTexture(i * 17 + 3, p, { cols: 10, rows: 12, fill: 0.4 })),
     facadeTexture(71, ['#ffcf8a', '#ffb547', '#9fe8ff'], { cols: 6, rows: 3, fill: 0.5, band: true }), // 4: mid-rise flats
-    facadeTexture(73, ['#ff9a5a', '#ffcf8a'], { cols: 4, rows: 3, fill: 0.45 }), // 5: houses
+    facadeTexture(73, ['#ff9a5a', '#ffcf8a'], { cols: 8, rows: 6, fill: 0.3 }), // 5: houses
     facadeTexture(75, ['#3ef0ff'], { cols: 2, rows: 6, fill: 0.08 }), // 6: sheds: almost no windows
   ];
   /** @type {THREE.BufferGeometry[][]} */
