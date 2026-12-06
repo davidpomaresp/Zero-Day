@@ -2,7 +2,9 @@
 
 Un arcade de persecuciones en 3D en una ciudad futurista controlada por una IA, AXIOM. Conduces un coche que también dispara, y la policía robot de AXIOM va a por ti cada vez con más fuerza.
 
-El modo de juego es una huida sin fin: aguantas todo lo que puedas mientras suben las estrellas de busca y captura y llegan más patrullas, cada vez más rápidas. Todavía es un prototipo con una sola zona de la ciudad.
+El modo de juego es una huida sin fin: aguantas todo lo que puedas mientras suben las estrellas de busca y captura y llegan más patrullas, cada vez más rápidas.
+
+La ciudad, Neon Delta, tiene una autopista de circunvalación, avenidas de seis carriles, un centro de rascacielos, bloques de pisos, una zona de casas con jardín, naves industriales, una plaza, un parque y un lago con puente. Por las calles hay un ramen, un italiano, varios bares y una discoteca con cola de robots en la puerta.
 
 ![Persecución](docs/persecucion.gif)
 
@@ -37,6 +39,8 @@ Lo que más me gusta de la arquitectura es que el juego se simula en 2D aunque s
 - [`src/core/cop.js`](src/core/cop.js) y [`src/core/flow.js`](src/core/flow.js): la IA de las patrullas. En vez de buscar un camino para cada coche, hago una sola búsqueda en anchura desde tu posición y guardo la distancia de cada casilla de calle hasta ti. Cada patrulla solo tiene que ir "cuesta abajo" en ese mapa, y lo recalculo solo cuando cambias de casilla. Si te ve, deja el mapa y apunta a donde vas a estar.
 - [`src/core/drone.js`](src/core/drone.js): máquina de estados de los drones (patrulla, sospecha, persecución, derribado).
 - [`src/core/alert.js`](src/core/alert.js): el nivel de busca y captura.
+- [`tools/make-city.mjs`](tools/make-city.mjs): el mapa está hecho a mano, pero en código: coloco las avenidas y los distritos y el script reparte las parcelas, los callejones y las tiendas. Siempre sale la misma ciudad. Lo prefiero a dibujarlo casilla a casilla en Tiled porque cambiar el ancho de una avenida es cambiar un número.
+- Los edificios se dibujan fusionados en unas pocas mallas, una por tipo de fachada. Una ciudad cuatro veces más grande cuesta casi lo mismo de dibujar.
 - [`src/core/zone.js`](src/core/zone.js): carga los mapas de [Tiled](https://www.mapeditor.org/) y los valida. Si un mapa tiene zonas inaccesibles o una ruta de dron que atraviesa un edificio, fallan los tests en vez de fallar el juego.
 - [`src/game/chaseCamera.js`](src/game/chaseCamera.js): cámara de persecución que se aleja y abre el ángulo con la velocidad.
 - La simulación avanza con paso fijo (`src/core/clock.js`), así que va igual a 30 o a 144 Hz.
