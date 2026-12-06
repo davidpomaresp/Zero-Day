@@ -19,6 +19,8 @@ Los puntos suben cada segundo que sigues libre, y más rápido cuantas más estr
 
 Las patrullas te embisten y cada golpe quita chasis. Tres disparos dejan una fuera de juego, y si la embistes tú de frente y a fondo también. Por encima vuelan drones que te persiguen y te dan descargas si se te pegan. La partida acaba si te quedas sin chasis o si te paras con dos patrullas encima unos segundos. El récord se guarda en el navegador.
 
+Puedes salirte de la carretera: las farolas, las vallas de los jardines, los bancos y las papeleras salen volando y apenas te frenan. Dos tramos de avenida van cubiertos, como túneles: dentro los drones te pierden de vista y las estrellas dejan de subir, pero los coches patrulla te siguen igual. La ciudad tiene ciclo de día y noche, aunque casi siempre es de noche.
+
 ## Arrancarlo
 
 ```bash
@@ -39,6 +41,8 @@ Lo que más me gusta de la arquitectura es que el juego se simula en 2D aunque s
 - [`src/core/cop.js`](src/core/cop.js) y [`src/core/flow.js`](src/core/flow.js): la IA de las patrullas. En vez de buscar un camino para cada coche, hago una sola búsqueda en anchura desde tu posición y guardo la distancia de cada casilla de calle hasta ti. Cada patrulla solo tiene que ir "cuesta abajo" en ese mapa, y lo recalculo solo cuando cambias de casilla. Si te ve, deja el mapa y apunta a donde vas a estar.
 - [`src/core/drone.js`](src/core/drone.js): máquina de estados de los drones (patrulla, sospecha, persecución, derribado).
 - [`src/core/alert.js`](src/core/alert.js): el nivel de busca y captura.
+- [`src/core/props.js`](src/core/props.js): el mobiliario urbano que se rompe. Lo guardo repartido por casillas, así cada coche solo mira los objetos de su casilla y las de al lado, no los 500 del mapa.
+- [`src/core/daylight.js`](src/core/daylight.js): la hora del día como una función pura del tiempo. El render solo la traduce a cielo, niebla, luces y cuánto brillan las ventanas.
 - [`tools/make-city.mjs`](tools/make-city.mjs): el mapa está hecho a mano, pero en código: coloco las avenidas y los distritos y el script reparte las parcelas, los callejones y las tiendas. Siempre sale la misma ciudad. Lo prefiero a dibujarlo casilla a casilla en Tiled porque cambiar el ancho de una avenida es cambiar un número.
 - Los edificios se dibujan fusionados en unas pocas mallas, una por tipo de fachada. Una ciudad cuatro veces más grande cuesta casi lo mismo de dibujar.
 - [`src/core/zone.js`](src/core/zone.js): carga los mapas de [Tiled](https://www.mapeditor.org/) y los valida. Si un mapa tiene zonas inaccesibles o una ruta de dron que atraviesa un edificio, fallan los tests en vez de fallar el juego.

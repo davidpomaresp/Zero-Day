@@ -130,6 +130,13 @@ const walls = g.map((k) => (SOLID.has(k) ? 1 : 0));
 const ctr = (t) => t * T + T / 2;
 const poly = (pts) => pts.map(([x, y]) => ({ x: (x - pts[0][0]) * T, y: (y - pts[0][1]) * T }));
 const obj = (id, name, type, x, y, extra = {}) => ({ id, name, type, x, y, width: 0, height: 0, rotation: 0, visible: true, ...extra });
+// Tunnels: the west avenue dives under downtown, and the east cross avenue runs
+// under the industrial blocks. Drones lose you inside; police cars don't.
+const tunnels = [
+  { x0: avenuesX[0][0], y0: 18, x1: avenuesX[0][1], y1: 31 },
+  { x0: 95, y0: avenuesY[0][0], x1: 117, y1: avenuesY[0][1] },
+];
+
 // Drones patrol the avenues and the ring, where their routes never cross a building.
 const drones = [
   [[46, 4], [46, 64], [86, 64], [86, 4]],
@@ -143,6 +150,7 @@ const map = {
   properties: [
     { name: 'title', type: 'string', value: 'Neon Delta' },
     { name: 'bridge', type: 'string', value: [bridge.x0, bridge.y0, bridge.x1, bridge.y1].join(',') },
+    { name: 'tunnels', type: 'string', value: tunnels.map((r) => [r.x0, r.y0, r.x1, r.y1].join(',')).join(';') },
   ],
   layers: [
     { id: 1, name: 'walls', type: 'tilelayer', width: W, height: H, x: 0, y: 0, opacity: 1, visible: true, data: walls },

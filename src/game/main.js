@@ -4,16 +4,21 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { loadZone, isBuilding } from '../core/zone.js';
+import { loadZone, isBuilding, isCovered } from '../core/zone.js';
+import { S } from './space.js';
 import { createEscape, stepEscape, wantedLevel, activeCops } from '../core/escape.js';
 import { createClock, advance } from '../core/clock.js';
 import { droneBoost } from '../core/alert.js';
 import { speedOf } from '../core/car.js';
 import { buildCity, createRain } from './city.js';
+import { createSky } from './sky.js';
+import { ROOF } from './tunnels.js';
+import { daylight, DAY } from '../core/daylight.js';
 import { neonEnvironment } from './textures.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { LensShader } from './lens.js';
 import { createActors } from './actors.js';
+import { createPropsView } from './propsView.js';
 import { createChaseCamera } from './chaseCamera.js';
 import { createInput } from './input.js';
 import { createHud } from './hud.js';
@@ -48,7 +53,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(C.sky);
 scene.fog = new THREE.FogExp2(C.fog, 0.012);
 scene.environment = neonEnvironment(renderer);
-scene.add(new THREE.HemisphereLight(0x6a5cff, 0x0a0614, 0.6));
+const hemi = new THREE.HemisphereLight(0x6a5cff, 0x0a0614, 0.6);
+scene.add(hemi);
 const moon = new THREE.DirectionalLight(0x9fb4ff, 0.4);
 moon.position.set(-1, 2, -1);
 scene.add(moon);
@@ -67,9 +73,14 @@ composer.addPass(lens);
 const city = buildCity(scene, def);
 const rain = createRain(scene);
 const actors = createActors(scene, run);
+const props = createPropsView(scene, run.props);
+const sky = createSky(scene, { hemi, sun: moon, bloom, city });
+// ?hour=0.75 jumps the clock to that point of the day cycle (0 = midnight-ish, 0.75 = noon).
+const hourOffset = Number(new URLSearchParams(location.search).get('hour') ?? 0) * DAY.length;
 // The camera may float over water but never into a building.
 const camGrid = { ...def.grid, solid: Uint8Array.from(def.ground, (k) => (isBuilding(k) ? 1 : 0)) };
-const chase = createChaseCamera(camera, camGrid);
+// Under a tunnel roof the camera ducks below the ceiling.
+const chase = createChaseCamera(camera, camGrid, (x, y) => (isCovered(def, x, y) ? ROOF - 0.9 : Infinity));
 const input = createInput();
 const hud = createHud();
 const audio = createAudio();
@@ -124,9 +135,16 @@ function onEvent(e) {
       actors.burst(c.x, c.y, 0.8, C.amber, 20);
       audio.crash(e.speed);
       break;
+    case 'smash':
+      actors.burst(e.x, e.y, 1, e.kind === 'lamp' ? C.ghost : C.amber, e.kind === 'lamp' ? 18 : 8);
+      audio.crash(e.kind === 'lamp' ? 160 : 90);
+      break;
     case 'walkerHit':
       actors.burst(c.x, c.y, 1, C.ghost, 14);
       audio.boing();
+      break;
+    case 'tunnel':
+      if (e.inside && run.drones.some((d) => d.state === 'chase')) hud.toast('TÚNEL<small>los drones te pierden</small>', 1.4);
       break;
     case 'takedown':
       hud.toast('¡EMBESTIDA!', 1.2);
@@ -194,9 +212,11 @@ function tick(dt, now) {
   advance(clock, dt, (step) => stepEscape(run, ctl, step).forEach(onEvent));
 
   actors.sync(run, dt, now, droneBoost(run.wanted));
+  props.sync(run.props);
   chase.update(run.car, dt);
-  rain.update(camera.position, dt);
+  rain.update(camera.position, dt, isCovered(def, camera.position.x / S, camera.position.z / S));
   city.update(dt, now);
+  sky.set(daylight(now + hourOffset));
   lens.uniforms.time.value = now;
   lens.uniforms.speed.value = Math.min(1, speedOf(run.car) / 300);
   hud.update(run, best, dt);

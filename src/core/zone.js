@@ -17,8 +17,9 @@ export const isBuilding = (/** @type {number} */ k) => BLOCKING.has(k) && k !== 
  * Zone definition: plain data parsed from a Tiled map. No rendering, no state.
  * The game rules that run on top of it live in escape.js.
  * Shops are decoration: a lot (tile rect, inclusive, sidewalk included) and the side its door faces.
+ * @typedef {{ x0: number, y0: number, x1: number, y1: number }} Rect
  * @typedef {{ kind: string, x0: number, y0: number, x1: number, y1: number, facing: 'north' | 'south' | 'east' | 'west' }} Shop
- * @typedef {{ title: string, grid: Grid, ground: Uint8Array, spawn: Vec & { angle: number }, node: Vec, drones: { id: string, path: Vec[], loop: boolean }[], shops: Shop[] }} ZoneDef
+ * @typedef {{ title: string, grid: Grid, ground: Uint8Array, spawn: Vec & { angle: number }, node: Vec, drones: { id: string, path: Vec[], loop: boolean }[], shops: Shop[], tunnels: Rect[], cover: Uint8Array }} ZoneDef
  */
 
 /**
@@ -98,9 +99,25 @@ export function loadZone(map) {
 
   if (!errors.length && !isReachable(grid, spawns[0], nodes[0])) errors.push('node is not reachable from spawn');
   if (errors.length) throw new Error(`invalid zone: ${errors.join('; ')}`);
+  // Tunnels: covered stretches of road, as tile rects "x0,y0,x1,y1;...". Drones can't see under them.
+  const tunnelProp = String(map.properties?.find((p) => p.name === 'tunnels')?.value ?? '');
+  /** @type {Rect[]} */
+  const tunnels = tunnelProp ? tunnelProp.split(';').map((r) => {
+    const [x0, y0, x1, y1] = r.split(',').map(Number);
+    return { x0, y0, x1, y1 };
+  }) : [];
+  const cover = new Uint8Array(grid.cols * grid.rows);
+  for (const r of tunnels) {
+    for (let y = r.y0; y <= r.y1; y++) {
+      for (let x = r.x0; x <= r.x1; x++) {
+        if (grid.solid[y * grid.cols + x]) throw new Error(`Túnel sobre un muro en (${x}, ${y})`);
+        cover[y * grid.cols + x] = 1;
+      }
+    }
+  }
   const title = String(map.properties?.find((p) => p.name === 'title')?.value ?? 'Zona');
   const angleDeg = Number(spawns[0].properties?.find((p) => p.name === 'angle')?.value ?? 0);
-  return { title, grid, ground, spawn: { x: spawns[0].x, y: spawns[0].y, angle: (angleDeg * Math.PI) / 180 }, node: { x: nodes[0].x, y: nodes[0].y }, drones, shops };
+  return { title, grid, ground, spawn: { x: spawns[0].x, y: spawns[0].y, angle: (angleDeg * Math.PI) / 180 }, node: { x: nodes[0].x, y: nodes[0].y }, drones, shops, tunnels, cover };
 }
 
 /**
@@ -128,4 +145,11 @@ export function isReachable(grid, from, to) {
     }
   }
   return false;
+}
+
+/** Is this point (in pixels) under a tunnel roof? @param {ZoneDef} def @param {number} x @param {number} y */
+export function isCovered(def, x, y) {
+  const { cols, rows, tile } = def.grid;
+  const tx = Math.floor(x / tile), ty = Math.floor(y / tile);
+  return tx >= 0 && ty >= 0 && tx < cols && ty < rows && def.cover[ty * cols + tx] === 1;
 }

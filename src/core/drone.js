@@ -140,9 +140,11 @@ function followPath(d, dt) {
  * @param {Grid} grid
  * @param {number} dt
  * @param {number} boost alert multiplier (1 = calm city)
+ * @param {boolean} [hidden] the car is under a roof, out of sight from above
+ * @param {boolean} hidden the car is under a roof, out of sight from above
  * @returns {DroneEvent | null}
  */
-export function updateDrone(d, car, grid, dt, boost = 1) {
+export function updateDrone(d, car, grid, dt, boost = 1, hidden = false) {
   if (d.state === 'downed') {
     d.downFor -= dt;
     if (d.downFor > 0) return null;
@@ -151,7 +153,7 @@ export function updateDrone(d, car, grid, dt, boost = 1) {
     d.suspicion = 0;
     return 'rebooted';
   }
-  const sees = canSee(d, car, grid, boost);
+  const sees = !hidden && canSee(d, car, grid, boost);
 
   if (d.state === 'chase') {
     if (sees) {

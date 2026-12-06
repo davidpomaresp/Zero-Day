@@ -1,5 +1,6 @@
 // @ts-check
 import * as THREE from 'three';
+import { buildTunnels } from './tunnels.js';
 import { S } from './space.js';
 import { C } from './palette.js';
 import { radialGlow, hash } from './textures.js';
@@ -80,15 +81,21 @@ export function buildCity(scene, def) {
   beaconMesh.count = beacons.length;
   scene.add(beaconMesh);
 
-  addStreetLights(scene, def, tile);
+  buildTunnels(scene, def, tile);
   addTrees(scene, def, tile);
   addBridgeRails(scene, def, tile);
-  addSkyline(scene, W, D);
+  const skyline = addSkyline(scene, W, D);
   const traffic = addAirTraffic(scene, W, D);
 
   return {
     width: W,
     depth: D,
+    /** Sky and far towers follow the time of day. @param {{ light: number, golden: number }} d */
+    setDaylight(d) {
+      skyline.sky.uniforms.light.value = d.light;
+      skyline.sky.uniforms.golden.value = d.golden;
+      skyline.towers.color.setHex(0x5a4a8a).lerp(DAY_TOWERS, d.light);
+    },
     /** @param {number} dt @param {number} now */
     update(dt, now) {
       beaconMesh.visible = Math.sin(now * 3) > -0.2;
@@ -97,49 +104,6 @@ export function buildCity(scene, def) {
       traffic(dt);
     },
   };
-}
-
-/** Lamp posts on the sidewalks, leaning over the road, with a pool of light under each. */
-function addStreetLights(/** @type {THREE.Scene} */ scene, /** @type {import('../core/zone.js').ZoneDef} */ def, /** @type {number} */ tile) {
-  const { cols, rows } = def.grid;
-  const at = (/** @type {number} */ x, /** @type {number} */ y) => (x < 0 || y < 0 || x >= cols || y >= rows ? GROUND.building : def.ground[y * cols + x]);
-  /** @type {{ x: number, z: number, dx: number, dz: number, color: number }[]} */
-  const lamps = [];
-  for (let y = 1; y < rows - 1; y++) {
-    for (let x = 1; x < cols - 1; x++) {
-      if (at(x, y) !== GROUND.sidewalk || (x + y) % 4 !== 0) continue;
-      const color = hash(x, y) > 0.7 ? C.axiom : hash(x, y) > 0.35 ? C.ghost : C.amber;
-      for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-        if (at(x + dx, y + dz) !== GROUND.road) continue;
-        lamps.push({ x: (x + 0.5 + dx * 0.35) * tile, z: (y + 0.5 + dz * 0.35) * tile, dx, dz, color });
-        break;
-      }
-    }
-  }
-  const n = Math.max(1, lamps.length);
-  const poles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.15, 5, 0.15), new THREE.MeshStandardMaterial({ color: 0x1a1c2c, metalness: 0.9, roughness: 0.3 }), n);
-  const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 0.15, 0.4), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n);
-  const pools = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(7, 7),
-    new THREE.MeshBasicMaterial({ map: radialGlow(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.4 }),
-    n,
-  );
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
-  const col = new THREE.Color();
-  const one = new THREE.Vector3(1, 1, 1);
-  lamps.forEach((l, i) => {
-    const rot = q.setFromEuler(new THREE.Euler(0, Math.atan2(-l.dz, l.dx), 0));
-    poles.setMatrixAt(i, m.compose(new THREE.Vector3(l.x, 2.5, l.z), rot, one));
-    heads.setMatrixAt(i, m.compose(new THREE.Vector3(l.x + l.dx * 0.6, 5, l.z + l.dz * 0.6), rot, one));
-    pools.setMatrixAt(i, m.compose(new THREE.Vector3(l.x + l.dx * 2.5, 0.04, l.z + l.dz * 2.5), flat, one));
-    col.set(l.color);
-    heads.setColorAt(i, col);
-    pools.setColorAt(i, col);
-  });
-  poles.count = heads.count = pools.count = lamps.length;
-  scene.add(poles, heads, pools);
 }
 
 /**
@@ -229,12 +193,9 @@ function addSkyline(/** @type {THREE.Scene} */ scene, /** @type {number} */ W, /
   const n = 220;
   const tex = facadeTexture(99, ['#7a5cff', '#ff2e88', '#3ef0ff']);
   tex.repeat.set(3, 12);
-  const mesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1, 1, 1),
-    // No fog here: at this distance fog would erase them. Dim color fakes the haze instead.
-    new THREE.MeshBasicMaterial({ color: 0x5a4a8a, map: tex, fog: false }),
-    n,
-  );
+  // No fog here: at this distance fog would erase them. Dim color fakes the haze instead.
+  const towers = new THREE.MeshBasicMaterial({ color: 0x5a4a8a, map: tex, fog: false });
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), towers, n);
   const m = new THREE.Matrix4();
   const cx = W / 2, cz = D / 2;
   const R = Math.max(W, D) * 0.75;
@@ -248,30 +209,36 @@ function addSkyline(/** @type {THREE.Scene} */ scene, /** @type {number} */ W, /
   }
   scene.add(mesh);
 
-  // Sky dome: deep violet at the horizon fading to black, with a faint city glow.
-  const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(900, 32, 16),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {},
-      vertexShader: 'varying vec3 vPos; void main(){ vPos = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec3 vPos;
-        void main(){
-          float h = clamp(vPos.y, 0.0, 1.0);
-          vec3 horizon = vec3(0.32, 0.08, 0.38);
-          vec3 mid = vec3(0.07, 0.03, 0.16);
-          vec3 top = vec3(0.01, 0.0, 0.03);
-          vec3 c = mix(horizon, mid, smoothstep(0.0, 0.15, h));
-          c = mix(c, top, smoothstep(0.15, 0.6, h));
-          gl_FragColor = vec4(c, 1.0);
-        }`,
-    }),
-  );
+  // Sky dome: deep violet at the horizon fading to black at night, hazy blue by day,
+  // and a pink-orange band at dawn and dusk.
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: { light: { value: 0 }, golden: { value: 0 } },
+    vertexShader: 'varying vec3 vPos; void main(){ vPos = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec3 vPos;
+      uniform float light;
+      uniform float golden;
+      vec3 band(float h, vec3 horizon, vec3 mid, vec3 top) {
+        return mix(mix(horizon, mid, smoothstep(0.0, 0.15, h)), top, smoothstep(0.15, 0.6, h));
+      }
+      void main(){
+        float h = clamp(vPos.y, 0.0, 1.0);
+        vec3 night = band(h, vec3(0.32, 0.08, 0.38), vec3(0.07, 0.03, 0.16), vec3(0.01, 0.0, 0.03));
+        vec3 day = band(h, vec3(0.78, 0.72, 0.85), vec3(0.45, 0.58, 0.86), vec3(0.18, 0.34, 0.72));
+        vec3 c = mix(night, day, light);
+        c = mix(c, vec3(1.0, 0.45, 0.35), golden * 0.7 * (1.0 - smoothstep(0.0, 0.3, h)));
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), skyMat);
   sky.position.set(cx, 0, cz);
   scene.add(sky);
+  return { sky: skyMat, towers };
 }
+
+const DAY_TOWERS = new THREE.Color(0x8a90b0);
 
 /** Flying cars in lanes high above the streets: small lights that never stop. */
 function addAirTraffic(/** @type {THREE.Scene} */ scene, /** @type {number} */ W, /** @type {number} */ D) {
@@ -322,8 +289,9 @@ export function createRain(/** @type {THREE.Scene} */ scene, count = 2200) {
   rain.frustumCulled = false;
   scene.add(rain);
   return {
-    /** @param {THREE.Vector3} center @param {number} dt */
-    update(center, dt) {
+    /** @param {THREE.Vector3} center @param {number} dt @param {boolean} [covered] no rain under a roof */
+    update(center, dt, covered = false) {
+      rain.visible = !covered;
       const p = /** @type {THREE.BufferAttribute} */ (geo.getAttribute('position'));
       const a = /** @type {Float32Array} */ (p.array);
       for (let i = 0; i < count; i++) {
