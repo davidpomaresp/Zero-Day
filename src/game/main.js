@@ -24,10 +24,10 @@ import zoneMap from '../data/zones/neon-delta.json';
 // Three.js only draws, plays sound and reads keys. Every rule lives in src/core.
 const def = loadZone(/** @type {any} */ (zoneMap));
 const params = new URLSearchParams(location.search);
-// ?capture plays a fixed seed so recordings and tests are repeatable; ?solo empties the city of police.
+// ?capture plays a fixed seed so recordings and tests are repeatable; ?solo empties the city (no police, no traffic).
 const capture = params.has('capture');
 const police = !params.has('solo');
-const newRun = () => createEscape(def, { seed: capture ? 1 : (Math.random() * 2 ** 31) | 0, police });
+const newRun = () => createEscape(def, { seed: capture ? 1 : (Math.random() * 2 ** 31) | 0, police, traffic: police });
 let run = newRun();
 
 const BEST_KEY = 'zero-day.best';
@@ -119,6 +119,15 @@ function onEvent(e) {
       hud.toast(`PATRULLA FUERA<small>+${250 * (1 + wantedLevel(run))}</small>`, 1.2);
       break;
     }
+    case 'crunch':
+      chase.kick(Math.min(0.7, e.speed / 300));
+      actors.burst(c.x, c.y, 0.8, C.amber, 20);
+      audio.crash(e.speed);
+      break;
+    case 'walkerHit':
+      actors.burst(c.x, c.y, 1, C.ghost, 14);
+      audio.boing();
+      break;
     case 'takedown':
       hud.toast('¡EMBESTIDA!', 1.2);
       break;
@@ -234,5 +243,7 @@ if (!capture) requestAnimationFrame(frame);
     bolts: run.weapon.bolts.length,
     car: { x: run.car.x, y: run.car.y, angle: run.car.angle, speed: speedOf(run.car) },
     police: run.cops.map((k) => ({ x: k.car.x, y: k.car.y, state: k.state })),
+    traffic: { cars: run.civs.length, walkers: run.walkers.length },
+    nearestWalker: Math.min(Infinity, ...run.walkers.map((w) => Math.hypot(w.x - run.car.x, w.y - run.car.y))),
   }),
 };

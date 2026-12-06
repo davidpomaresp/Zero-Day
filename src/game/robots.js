@@ -1,6 +1,7 @@
 // @ts-check
 import * as THREE from 'three';
 import { hash } from './textures.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * Robot citizens. Every one is built from a seed: body shape, size, colour,
@@ -9,6 +10,51 @@ import { hash } from './textures.js';
  */
 const PAINTS = [0xd9dde8, 0xffb547, 0x3ef0ff, 0xff6aa8, 0x7a5cff, 0x8affc1, 0xff5a3c, 0x2a2e44, 0xf2e85a];
 const EYES = [0x3ef0ff, 0xff2e88, 0xffb547, 0x9dff6a, 0xffffff];
+
+/**
+ * Bakes a group of simple meshes into two: one lit (standard material) and one
+ * glowing (eyes, lights), with the colours stored per vertex. A crowd of forty
+ * robots goes from ~600 draw calls to 80.
+ * @param {THREE.Group} group
+ */
+export function bake(group) {
+  group.updateMatrixWorld(true);
+  /** @type {THREE.BufferGeometry[]} */
+  const lit = [];
+  /** @type {THREE.BufferGeometry[]} */
+  const glow = [];
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const mat = /** @type {THREE.MeshStandardMaterial | THREE.MeshBasicMaterial} */ (o.material);
+    const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    const n = geo.getAttribute('position').count;
+    const c = mat.color;
+    const colors = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    (mat instanceof THREE.MeshBasicMaterial ? glow : lit).push(geo);
+  });
+  const out = new THREE.Group();
+  if (lit.length) out.add(new THREE.Mesh(mergeGeometries(lit), LIT));
+  if (glow.length) out.add(new THREE.Mesh(mergeGeometries(glow), GLOW));
+  return out;
+}
+const LIT = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.4, side: THREE.DoubleSide });
+// Robots glow faintly in their own paint colour, so the crowd reads at night.
+LIT.onBeforeCompile = (shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive + vColor * 0.35;');
+};
+const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+
+/** A robot ready to place in the world: built from the seed, then baked. @param {number} seed */
+export function createRobot(seed) {
+  const g = createRobotMesh(seed);
+  const s = g.scale.x;
+  g.scale.setScalar(1);
+  const out = bake(g);
+  out.scale.setScalar(s);
+  return out;
+}
 
 /** @param {number} seed */
 export function createRobotMesh(seed) {
@@ -20,7 +66,8 @@ export function createRobotMesh(seed) {
   const eye = new THREE.MeshBasicMaterial({ color: eyeColor, toneMapped: false });
 
   const type = Math.floor(r(3) * 5); // 0 tall, 1 fat, 2 small, 3 wheel, 4 tv-head
-  const scale = [1.15, 1.0, 0.65, 0.9, 1.0][type] * (0.9 + r(4) * 0.25);
+  // A touch bigger than life: from a chase camera, life-size robots are specks.
+  const scale = [1.15, 1.0, 0.65, 0.9, 1.0][type] * (0.9 + r(4) * 0.25) * 1.35;
   let top = 0;
   if (type === 3) {
     // Rolls on one wheel.

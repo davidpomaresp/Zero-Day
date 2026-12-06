@@ -1,7 +1,7 @@
 // @ts-check
 import * as THREE from 'three';
 import { radialGlow } from './textures.js';
-import { createRobotMesh } from './robots.js';
+import { createRobot } from './robots.js';
 import { hash } from './textures.js';
 
 /** @typedef {import('../core/zone.js').Shop} Shop */
@@ -186,14 +186,14 @@ export function buildShops(scene, shops, tile) {
       // The queue, all facing the door.
       const n = Math.max(6, Math.floor(len / 0.75));
       for (let k = 0; k < n; k++) {
-        const bot = createRobotMesh(9000 + k * 13 + i);
+        const bot = createRobot(9000 + k * 13 + i);
         bot.position.set(-w / 2 + 3.4 + k * (len / n), 0, 1.7 + (hash(k, i) - 0.5) * 0.4);
         bot.rotation.y = Math.PI + (hash(i, k) - 0.5) * 0.6;
         g.add(bot);
         queue.push(bot);
       }
       // The bouncer: the biggest robot in the city.
-      const bouncer = createRobotMesh(4242);
+      const bouncer = createRobot(4242);
       bouncer.scale.setScalar(1.7);
       bouncer.position.set(-w / 2 + 2, 0, 1.6);
       bouncer.rotation.y = -Math.PI / 2;

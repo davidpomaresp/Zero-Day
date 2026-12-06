@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { S, yaw } from './space.js';
 import { C } from './palette.js';
 import { visionPolygon, DRONE } from '../core/drone.js';
-import { radialGlow } from './textures.js';
+import { radialGlow, hash } from './textures.js';
+import { bake, createRobot } from './robots.js';
 
 /** @typedef {import('../core/escape.js').Escape} Escape */
 
@@ -113,6 +114,67 @@ export function createCarMesh(police = false) {
   return car;
 }
 
+const CIV_PAINTS = [0xe8e8f0, 0x2a2e44, 0xffb547, 0x3ef0ff, 0xff6aa8, 0x8affc1, 0xc8202a, 0x5a4aff, 0x101014, 0xf2e85a];
+
+/**
+ * Civilian hover cars: five body styles, any colour, built from a seed and baked
+ * into two meshes. Facing +x like the player's car.
+ * @param {number} seed
+ */
+function createCivMesh(seed) {
+  const r = (/** @type {number} */ k) => hash(seed, k);
+  const g = new THREE.Group();
+  const paint = new THREE.MeshStandardMaterial({ color: CIV_PAINTS[Math.floor(r(1) * CIV_PAINTS.length)] });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x0a1a2a });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x0b0c12 });
+  const model = Math.floor(r(2) * 5); // 0 compact, 1 sedan, 2 van, 3 truck, 4 bubble
+  /** @param {number} w @param {number} h @param {number} d @param {number} x @param {number} y @param {THREE.Material} m */
+  const box = (w, h, d, x, y, m) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    b.position.set(x, y, 0);
+    g.add(b);
+    return b;
+  };
+  let len = 4, top = 1.2;
+  if (model === 0) {
+    len = 3.2;
+    box(3.2, 0.7, 1.7, 0, 0.55, paint);
+    box(1.8, 0.6, 1.5, -0.2, 1.2, glass);
+    top = 1.5;
+  } else if (model === 1) {
+    box(4.2, 0.6, 1.8, 0, 0.5, paint);
+    box(2.2, 0.55, 1.6, -0.3, 1.07, glass);
+    box(0.5, 0.08, 1.8, -2, 1.0, paint);
+  } else if (model === 2) {
+    len = 4.6;
+    box(4.6, 1.6, 2, 0, 1.05, paint);
+    box(0.06, 0.7, 1.8, 2.31, 1.4, glass);
+    top = 1.85;
+  } else if (model === 3) {
+    len = 6;
+    box(1.6, 1.4, 2, 2.2, 0.95, paint);
+    box(0.06, 0.6, 1.8, 3.01, 1.3, glass);
+    box(4.2, 2, 2.1, -0.9, 1.25, new THREE.MeshStandardMaterial({ color: 0x3a3e52 }));
+    top = 2.25;
+  } else {
+    len = 3;
+    const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.1, 16, 10), paint);
+    bubble.scale.set(1.4, 0.7, 0.85);
+    bubble.position.y = 0.85;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.75, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), glass);
+    dome.position.y = 1.2;
+    g.add(bubble, dome);
+    top = 1.9;
+  }
+  void top;
+  // Lights: white headlights, red tail bar, coloured skirt glow.
+  box(0.06, 0.12, 1.4, len / 2 + 0.02, 0.6, neon(0xe8fbff));
+  box(0.06, 0.12, 1.5, -len / 2 - 0.02, 0.65, neon(0xff2040));
+  box(len * 0.9, 0.06, 1.95, 0, 0.2, neon([C.violet, C.amber, C.ghost, 0x9dff6a][Math.floor(r(3) * 4)]));
+  box(len * 0.85, 0.2, 1.8, 0, 0.18, dark);
+  return bake(g);
+}
+
 /**
  * Light trails behind the tail lights: two ribbons through the last N positions,
  * brighter at the car and fading out. Additive, so bloom turns them into streaks.
@@ -208,6 +270,32 @@ export function createActors(scene, run) {
 
   /** Police cars come and go, so their meshes live in a map by id. @type {Map<string, THREE.Group>} */
   const cops = new Map();
+  /** @type {Map<string, THREE.Group>} */
+  const civs = new Map();
+  /** @type {Map<string, THREE.Group>} */
+  const walkers = new Map();
+  /**
+   * Adds meshes for new ids and removes those whose id is gone.
+   * Civilians share baked materials, so only their geometry is freed.
+   * @param {Map<string, THREE.Group>} pool @param {{ id: string, look: number }[]} list @param {(seed: number) => THREE.Group} make
+   */
+  const syncPool = (pool, list, make) => {
+    const alive = new Set();
+    for (const o of list) {
+      alive.add(o.id);
+      if (!pool.has(o.id)) {
+        const m = make(o.look);
+        scene.add(m);
+        pool.set(o.id, m);
+      }
+    }
+    for (const [id, m] of pool) {
+      if (alive.has(id)) continue;
+      scene.remove(m);
+      m.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+      pool.delete(id);
+    }
+  };
 
   const drones = run.drones.map(() => {
     const m = createDroneMesh();
@@ -302,6 +390,30 @@ export function createActors(scene, run) {
           /** @type {THREE.Material} */ (o.material).dispose();
         });
         cops.delete(id);
+      }
+
+      syncPool(civs, z.civs, createCivMesh);
+      for (const v of z.civs) {
+        const m = /** @type {THREE.Group} */ (civs.get(v.id));
+        const wreck = v.state === 'wreck';
+        m.position.set(v.car.x * S, wreck ? 0.05 : 0.18 + Math.sin(now * 3 + v.look) * 0.03, v.car.y * S);
+        m.rotation.set(wreck ? 0.2 : 0, yaw(v.car.angle), wreck ? -0.15 : 0);
+        if (wreck && Math.random() < 0.15) this.burst(v.car.x, v.car.y, 1, 0x444a66, 1);
+      }
+      syncPool(walkers, z.walkers, createRobot);
+      for (const w of z.walkers) {
+        const m = /** @type {THREE.Group} */ (walkers.get(w.id));
+        m.position.set(w.x * S, w.z * S, w.y * S);
+        if (w.state === 'flung') {
+          m.rotation.set(w.spin, w.spin * 0.6, w.spin * 1.3);
+        } else if (w.state === 'down') {
+          m.rotation.set(Math.PI / 2, 0, 0);
+          m.position.y = 0.2;
+        } else {
+          m.rotation.set(0, yaw((w.dir * Math.PI) / 2), 0);
+          // A little bob as they walk.
+          m.position.y = Math.abs(Math.sin(now * 8 + w.look)) * 0.08;
+        }
       }
 
       z.drones.forEach((d, i) => {
