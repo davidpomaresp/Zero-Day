@@ -80,7 +80,6 @@ export function buildCity(scene, def) {
   beaconMesh.count = beacons.length;
   scene.add(beaconMesh);
 
-  addStreetLights(scene, def, tile);
   addTrees(scene, def, tile);
   addBridgeRails(scene, def, tile);
   addSkyline(scene, W, D);
@@ -97,49 +96,6 @@ export function buildCity(scene, def) {
       traffic(dt);
     },
   };
-}
-
-/** Lamp posts on the sidewalks, leaning over the road, with a pool of light under each. */
-function addStreetLights(/** @type {THREE.Scene} */ scene, /** @type {import('../core/zone.js').ZoneDef} */ def, /** @type {number} */ tile) {
-  const { cols, rows } = def.grid;
-  const at = (/** @type {number} */ x, /** @type {number} */ y) => (x < 0 || y < 0 || x >= cols || y >= rows ? GROUND.building : def.ground[y * cols + x]);
-  /** @type {{ x: number, z: number, dx: number, dz: number, color: number }[]} */
-  const lamps = [];
-  for (let y = 1; y < rows - 1; y++) {
-    for (let x = 1; x < cols - 1; x++) {
-      if (at(x, y) !== GROUND.sidewalk || (x + y) % 4 !== 0) continue;
-      const color = hash(x, y) > 0.7 ? C.axiom : hash(x, y) > 0.35 ? C.ghost : C.amber;
-      for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-        if (at(x + dx, y + dz) !== GROUND.road) continue;
-        lamps.push({ x: (x + 0.5 + dx * 0.35) * tile, z: (y + 0.5 + dz * 0.35) * tile, dx, dz, color });
-        break;
-      }
-    }
-  }
-  const n = Math.max(1, lamps.length);
-  const poles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.15, 5, 0.15), new THREE.MeshStandardMaterial({ color: 0x1a1c2c, metalness: 0.9, roughness: 0.3 }), n);
-  const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 0.15, 0.4), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n);
-  const pools = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(7, 7),
-    new THREE.MeshBasicMaterial({ map: radialGlow(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.4 }),
-    n,
-  );
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
-  const col = new THREE.Color();
-  const one = new THREE.Vector3(1, 1, 1);
-  lamps.forEach((l, i) => {
-    const rot = q.setFromEuler(new THREE.Euler(0, Math.atan2(-l.dz, l.dx), 0));
-    poles.setMatrixAt(i, m.compose(new THREE.Vector3(l.x, 2.5, l.z), rot, one));
-    heads.setMatrixAt(i, m.compose(new THREE.Vector3(l.x + l.dx * 0.6, 5, l.z + l.dz * 0.6), rot, one));
-    pools.setMatrixAt(i, m.compose(new THREE.Vector3(l.x + l.dx * 2.5, 0.04, l.z + l.dz * 2.5), flat, one));
-    col.set(l.color);
-    heads.setColorAt(i, col);
-    pools.setColorAt(i, col);
-  });
-  poles.count = heads.count = pools.count = lamps.length;
-  scene.add(poles, heads, pools);
 }
 
 /**

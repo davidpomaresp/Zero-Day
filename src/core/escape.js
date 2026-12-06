@@ -6,6 +6,7 @@ import { createWeapon, updateTrigger, updateBolts } from './weapon.js';
 import { createAlert, raiseAlert, alertLevel, droneBoost } from './alert.js';
 import { distanceField, tileIndex } from './flow.js';
 import { createCop, copControls, updateCop, hitCop, COP } from './cop.js';
+import { createProps, smashProps, updateProps } from './props.js';
 import { createTrafficMap, createCiv, createWalker, updateCiv, updateWalker, wreckCiv, spawnTile, TRAFFIC } from './traffic.js';
 
 /** @typedef {import('./zone.js').ZoneDef} ZoneDef */
@@ -53,14 +54,16 @@ export const ESCAPE = Object.freeze({
  *   phase: EscapePhase, time: number, score: number, wrecks: number,
  *   spawnIn: number, pinned: number, calm: number, nextId: number, seed: number,
  *   field: import('./flow.js').Field, fieldTile: number, police: boolean,
- *   traffic: import('./traffic.js').TrafficMap | null, civs: import('./traffic.js').Civ[], walkers: import('./traffic.js').Walker[]
+ *   traffic: import('./traffic.js').TrafficMap | null, civs: import('./traffic.js').Civ[], walkers: import('./traffic.js').Walker[],
+ *   props: import('./props.js').Props
  * }} Escape
  *
  * @typedef {{ type: 'crash', speed: number } | { type: 'shot' } | { type: 'ram', speed: number, by: string }
  *   | { type: 'hit' | 'wrecked' | 'spawned' | 'takedown', by: string }
  *   | { type: 'droneHit' | 'droneDown' | 'zap' | 'alarm', by: string }
  *   | { type: 'level', level: number } | { type: 'busted' } | { type: 'destroyed' }
- *   | { type: 'crunch', speed: number, by: string } | { type: 'walkerHit' | 'dodged', by: string }} EscapeEvent
+ *   | { type: 'crunch', speed: number, by: string } | { type: 'walkerHit' | 'dodged', by: string }
+ *   | { type: 'smash', kind: string, x: number, y: number }} EscapeEvent
  */
 
 /** Lane rules are worked out once per map. @type {WeakMap<ZoneDef, import('./traffic.js').TrafficMap>} */
@@ -97,6 +100,7 @@ export function createEscape(def, { seed = 1, police = true, traffic = true } = 
     traffic: traffic ? /** @type {import('./traffic.js').TrafficMap} */ (trafficMaps.get(def)) : null,
     civs: [],
     walkers: [],
+    props: createProps(def),
   };
 }
 
@@ -256,6 +260,11 @@ export function stepEscape(e, ctl, dt) {
   }
 
   if (e.traffic) stepTraffic(e, e.traffic, events, dt);
+
+  // Lamps, fences, benches and bins: you, the police and wrecks all knock them flying.
+  for (const p of smashProps(e.props, e.car)) events.push({ type: 'smash', kind: p.kind, x: p.x, y: p.y });
+  for (const cop of e.cops) smashProps(e.props, cop.car);
+  updateProps(e.props, dt);
 
   const boost = droneBoost(e.wanted);
   for (const d of e.drones) {

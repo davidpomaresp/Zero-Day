@@ -14,6 +14,7 @@ import { neonEnvironment } from './textures.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { LensShader } from './lens.js';
 import { createActors } from './actors.js';
+import { createPropsView } from './propsView.js';
 import { createChaseCamera } from './chaseCamera.js';
 import { createInput } from './input.js';
 import { createHud } from './hud.js';
@@ -67,6 +68,7 @@ composer.addPass(lens);
 const city = buildCity(scene, def);
 const rain = createRain(scene);
 const actors = createActors(scene, run);
+const props = createPropsView(scene, run.props);
 // The camera may float over water but never into a building.
 const camGrid = { ...def.grid, solid: Uint8Array.from(def.ground, (k) => (isBuilding(k) ? 1 : 0)) };
 const chase = createChaseCamera(camera, camGrid);
@@ -123,6 +125,10 @@ function onEvent(e) {
       chase.kick(Math.min(0.7, e.speed / 300));
       actors.burst(c.x, c.y, 0.8, C.amber, 20);
       audio.crash(e.speed);
+      break;
+    case 'smash':
+      actors.burst(e.x, e.y, 1, e.kind === 'lamp' ? C.ghost : C.amber, e.kind === 'lamp' ? 18 : 8);
+      audio.crash(e.kind === 'lamp' ? 160 : 90);
       break;
     case 'walkerHit':
       actors.burst(c.x, c.y, 1, C.ghost, 14);
@@ -194,6 +200,7 @@ function tick(dt, now) {
   advance(clock, dt, (step) => stepEscape(run, ctl, step).forEach(onEvent));
 
   actors.sync(run, dt, now, droneBoost(run.wanted));
+  props.sync(run.props);
   chase.update(run.car, dt);
   rain.update(camera.position, dt);
   city.update(dt, now);
