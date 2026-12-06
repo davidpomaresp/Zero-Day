@@ -1,0 +1,291 @@
+// @ts-check
+import { createCar, updateCar, speedOf, CAR } from './car.js';
+import { moveBox } from './grid.js';
+import { createDrone, updateDrone, hitDrone } from './drone.js';
+import { createWeapon, updateTrigger, updateBolts } from './weapon.js';
+import { createAlert, raiseAlert, alertLevel, droneBoost } from './alert.js';
+import { distanceField, tileIndex } from './flow.js';
+import { createCop, copControls, updateCop, hitCop, COP } from './cop.js';
+
+/** @typedef {import('./zone.js').ZoneDef} ZoneDef */
+/** @typedef {import('./car.js').Car} Car */
+/** @typedef {import('./cop.js').Cop} Cop */
+
+/**
+ * Endless escape: survive as long as you can. The wanted level climbs on its own
+ * and faster when you fight back; every level sends more and faster patrol cars.
+ * The run ends when your car is destroyed or the police box you in.
+ */
+export const ESCAPE = Object.freeze({
+  hp: 100,
+  heatPerSecond: 0.45,          // wanted level +1 about every 45 s on its own
+  heatPerWreck: 12,
+  heatPerDrone: 20,
+  maxCops: [2, 3, 4, 6, 8, 10],  // by wanted level 0..5
+  copSpeed: [0.72, 0.78, 0.84, 0.9, 0.95, 1], // share of your top speed
+  spawnEvery: [5, 4.5, 4, 3.2, 2.6, 2],
+  spawnMin: 14,                 // tiles away from you, so they never pop up in your face
+  spawnMax: 26,
+  radius: 13,                   // cars collide as circles
+  ramDamage: 0.08,              // per px/s of closing speed above ramSafe
+  ramSafe: 60,
+  takedownSpeed: 230,           // ram a cop this hard and it takes a hit too
+  wallDamage: 0.07,
+  wallSafe: 110,
+  droneZap: 8,
+  repairDelay: 4,               // seconds without a scratch before the chassis starts to self-repair
+  repairRate: 3,                // hp per second
+  pinRadius: 46,
+  pinTime: 2.5,                 // slower than pinSpeed with 2 cops on you this long = busted
+  pinSpeed: 80,                 // being shoved around between them doesn't count as escaping
+  score: { perSecond: 10, drift: 30, wreck: 250, drone: 120 },
+});
+
+/**
+ * @typedef {'running' | 'busted' | 'destroyed'} EscapePhase
+ * @typedef {{
+ *   def: ZoneDef, car: Car, hp: number, cops: Cop[], drones: import('./drone.js').Drone[],
+ *   weapon: import('./weapon.js').Weapon, wanted: import('./alert.js').Alert,
+ *   phase: EscapePhase, time: number, score: number, wrecks: number,
+ *   spawnIn: number, pinned: number, calm: number, nextId: number, seed: number,
+ *   field: import('./flow.js').Field, fieldTile: number, police: boolean
+ * }} Escape
+ *
+ * @typedef {{ type: 'crash', speed: number } | { type: 'shot' } | { type: 'ram', speed: number, by: string }
+ *   | { type: 'hit' | 'wrecked' | 'spawned' | 'takedown', by: string }
+ *   | { type: 'droneHit' | 'droneDown' | 'zap' | 'alarm', by: string }
+ *   | { type: 'level', level: number } | { type: 'busted' } | { type: 'destroyed' }} EscapeEvent
+ */
+
+/**
+ * @param {ZoneDef} def
+ * @param {{ seed?: number, police?: boolean }} [opts] police: false gives an empty city, for driving tests
+ * @returns {Escape}
+ */
+export function createEscape(def, { seed = 1, police = true } = {}) {
+  const car = createCar(def.spawn.x, def.spawn.y, def.spawn.angle);
+  return {
+    def,
+    car,
+    hp: ESCAPE.hp,
+    cops: [],
+    drones: police ? def.drones.map((d) => createDrone(d.id, d.path, d.loop)) : [],
+    weapon: createWeapon(),
+    wanted: createAlert(),
+    phase: 'running',
+    time: 0,
+    score: 0,
+    wrecks: 0,
+    spawnIn: 2,
+    pinned: 0,
+    calm: 0,
+    nextId: 1,
+    seed,
+    field: distanceField(def.grid, car),
+    fieldTile: tileIndex(def.grid, car.x, car.y),
+    police,
+  };
+}
+
+/** Deterministic random in [0, 1): same seed, same run. Mulberry32. */
+function random(/** @type {Escape} */ e) {
+  let t = (e.seed = (e.seed + 0x6d2b79f5) | 0);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+export const wantedLevel = (/** @type {Escape} */ e) => alertLevel(e.wanted);
+export const activeCops = (/** @type {Escape} */ e) => e.cops.filter((c) => c.state === 'chase').length;
+
+/**
+ * Picks a street tile between spawnMin and spawnMax steps from the player.
+ * @param {Escape} e
+ * @returns {Cop | null}
+ */
+function spawnCop(e) {
+  const { grid } = e.def;
+  /** @type {number[]} */
+  const options = [];
+  e.field.dist.forEach((d, i) => {
+    if (d >= ESCAPE.spawnMin && d <= ESCAPE.spawnMax) options.push(i);
+  });
+  for (let tries = 0; tries < 8 && options.length; tries++) {
+    const i = options[Math.floor(random(e) * options.length)];
+    const cx = i % grid.cols;
+    const x = (cx + 0.5) * grid.tile;
+    const y = ((i - cx) / grid.cols + 0.5) * grid.tile;
+    if (e.cops.some((c) => Math.hypot(c.car.x - x, c.car.y - y) < ESCAPE.radius * 4)) continue;
+    const cop = createCop(`cop${e.nextId++}`, x, y, Math.atan2(e.car.y - y, e.car.x - x));
+    e.cops.push(cop);
+    return cop;
+  }
+  return null;
+}
+
+/**
+ * Pushes two overlapping cars apart (never into walls) and bounces their velocities.
+ * @param {Car} a
+ * @param {Car} b
+ * @param {import('./grid.js').Grid} grid
+ * @returns {number} closing speed at impact, 0 if they don't touch
+ */
+export function collideCars(a, b, grid) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const d = Math.hypot(dx, dy);
+  const min = ESCAPE.radius * 2;
+  if (d >= min) return 0;
+  const nx = d > 0 ? dx / d : 1;
+  const ny = d > 0 ? dy / d : 0;
+  const push = (min - d) / 2;
+  moveBox(grid, a, -nx * push, -ny * push);
+  moveBox(grid, b, nx * push, ny * push);
+  const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+  if (closing <= 0) return 0;
+  // Equal masses, a bit of bounce.
+  const j = closing * 0.8;
+  a.vx -= nx * j;
+  a.vy -= ny * j;
+  b.vx += nx * j;
+  b.vy += ny * j;
+  return closing;
+}
+
+/** @param {Escape} e @param {number} amount @param {EscapeEvent[]} events */
+function damage(e, amount, events) {
+  if (amount <= 0 || e.phase !== 'running') return;
+  e.calm = 0;
+  e.hp = Math.max(0, e.hp - amount);
+  if (e.hp === 0) {
+    e.phase = 'destroyed';
+    events.push({ type: 'destroyed' });
+  }
+}
+
+/**
+ * Advances the run by one fixed step.
+ * @param {Escape} e mutated
+ * @param {import('./car.js').Controls} ctl
+ * @param {number} dt
+ * @returns {EscapeEvent[]}
+ */
+export function stepEscape(e, ctl, dt) {
+  /** @type {EscapeEvent[]} */
+  const events = [];
+  const { grid } = e.def;
+  const over = e.phase !== 'running';
+  // When the run is over the world keeps moving, but you no longer drive.
+  const you = over ? { throttle: 0, steer: 0, handbrake: true } : ctl;
+  const levelBefore = wantedLevel(e);
+
+  if (!over) {
+    e.time += dt;
+    if (e.police) raiseAlert(e.wanted, ESCAPE.heatPerSecond * dt);
+  }
+
+  const impact = updateCar(e.car, you, grid, dt);
+  if (impact > 60) events.push({ type: 'crash', speed: impact });
+  damage(e, (impact - ESCAPE.wallSafe) * ESCAPE.wallDamage, events);
+
+  // Shooting: bolts hit cops and drones alike.
+  if (!over && updateTrigger(e.weapon, e.car, Boolean(ctl.fire), dt)) events.push({ type: 'shot' });
+  /** @type {({ x: number, y: number, cop?: Cop, drone?: import('./drone.js').Drone })[]} */
+  const targets = [
+    ...e.cops.filter((c) => c.state === 'chase').map((cop) => ({ x: cop.car.x, y: cop.car.y, cop })),
+    ...e.drones.filter((d) => d.state !== 'downed').map((drone) => ({ x: drone.x, y: drone.y, drone })),
+  ];
+  for (const t of updateBolts(e.weapon, grid, targets, () => true, dt)) {
+    if (t.cop) {
+      events.push({ type: 'hit', by: t.cop.id });
+      if (hitCop(t.cop)) wreck(e, t.cop, events);
+    } else if (t.drone) {
+      events.push({ type: 'droneHit', by: t.drone.id });
+      if (hitDrone(t.drone, e.car) === 'downed') {
+        events.push({ type: 'droneDown', by: t.drone.id });
+        e.score += ESCAPE.score.drone;
+        raiseAlert(e.wanted, ESCAPE.heatPerDrone);
+      }
+    }
+  }
+
+  // The distance field only changes when you change tile.
+  const tileNow = tileIndex(grid, e.car.x, e.car.y);
+  if (tileNow !== e.fieldTile) {
+    e.field = distanceField(grid, e.car);
+    e.fieldTile = tileNow;
+  }
+
+  const level = wantedLevel(e);
+  const topSpeed = CAR.maxSpeed * ESCAPE.copSpeed[level];
+  e.cops = e.cops.filter((cop) => {
+    const ctlCop = over ? { throttle: 0, steer: 0, handbrake: true } : copControls(cop, e.car, e.field, grid, topSpeed, dt);
+    return !updateCop(cop, ctlCop, grid, dt);
+  });
+
+  // Car to car contacts.
+  for (let i = 0; i < e.cops.length; i++) {
+    const cop = e.cops[i];
+    // Measured before the bounce: were you driving nose first into them?
+    const yours = e.car.vx * Math.cos(e.car.angle) + e.car.vy * Math.sin(e.car.angle);
+    const closing = collideCars(e.car, cop.car, grid);
+    if (closing > ESCAPE.ramSafe && cop.cooldown <= 0) {
+      cop.cooldown = COP.ramCooldown;
+      events.push({ type: 'ram', speed: closing, by: cop.id });
+      damage(e, (closing - ESCAPE.ramSafe) * ESCAPE.ramDamage, events);
+      // Hitting them nose first at full speed hurts them too.
+      if (closing > ESCAPE.takedownSpeed && yours > 0 && hitCop(cop, COP.hp)) {
+        events.push({ type: 'takedown', by: cop.id });
+        wreck(e, cop, events);
+      }
+    }
+    for (let j = i + 1; j < e.cops.length; j++) collideCars(cop.car, e.cops[j].car, grid);
+  }
+
+  const boost = droneBoost(e.wanted);
+  for (const d of e.drones) {
+    const ev = updateDrone(d, e.car, grid, dt, boost);
+    if (ev === 'alarm') events.push({ type: 'alarm', by: d.id });
+    if (ev === 'caught') {
+      // Drones can't stop you on their own: they zap you, recharge a moment and keep following.
+      d.glued = -1.5;
+      events.push({ type: 'zap', by: d.id });
+      damage(e, ESCAPE.droneZap, events);
+    }
+  }
+
+  if (!over && e.police) {
+    e.spawnIn -= dt;
+    if (e.spawnIn <= 0 && activeCops(e) < ESCAPE.maxCops[level]) {
+      const cop = spawnCop(e);
+      if (cop) events.push({ type: 'spawned', by: cop.id });
+      e.spawnIn = ESCAPE.spawnEvery[level];
+    }
+  }
+
+  if (e.phase === 'running') {
+    const near = e.cops.filter((c) => c.state === 'chase' && Math.hypot(c.car.x - e.car.x, c.car.y - e.car.y) < ESCAPE.pinRadius).length;
+    e.pinned = near >= 2 && speedOf(e.car) < ESCAPE.pinSpeed ? e.pinned + dt : Math.max(0, e.pinned - dt);
+    if (e.pinned >= ESCAPE.pinTime) {
+      e.phase = 'busted';
+      events.push({ type: 'busted' });
+    }
+    // Shake them off and the car patches itself up: rewards escaping, not just surviving hits.
+    e.calm += dt;
+    if (e.calm > ESCAPE.repairDelay && e.hp < ESCAPE.hp) e.hp = Math.min(ESCAPE.hp, e.hp + ESCAPE.repairRate * dt);
+    e.score += ESCAPE.score.perSecond * (1 + level) * dt;
+    if (e.car.drifting && speedOf(e.car) > 150) e.score += ESCAPE.score.drift * dt;
+  }
+
+  const levelAfter = wantedLevel(e);
+  if (levelAfter !== levelBefore) events.push({ type: 'level', level: levelAfter });
+  return events;
+}
+
+/** @param {Escape} e @param {Cop} cop @param {EscapeEvent[]} events */
+function wreck(e, cop, events) {
+  events.push({ type: 'wrecked', by: cop.id });
+  e.wrecks++;
+  e.score += ESCAPE.score.wreck * (1 + wantedLevel(e));
+  raiseAlert(e.wanted, ESCAPE.heatPerWreck);
+}
