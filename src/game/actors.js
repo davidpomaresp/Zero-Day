@@ -3,60 +3,135 @@ import * as THREE from 'three';
 import { S, yaw } from './space.js';
 import { C } from './palette.js';
 import { visionPolygon, DRONE } from '../core/drone.js';
+import { radialGlow } from './textures.js';
 
 /** @typedef {import('../core/zone.js').Zone} Zone */
 
 const glow = (/** @type {number} */ color) => new THREE.MeshBasicMaterial({ color });
 
-/** Soft round falloff, white in the middle and transparent at the edge. */
-function radialGlow() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
-  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(255,255,255,0.9)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-}
+/** Light material that bloom picks up and tone mapping doesn't dull. */
+const neon = (/** @type {number} */ color) => new THREE.MeshBasicMaterial({ color, toneMapped: false });
 
-/** Low-poly hover car built from boxes, facing +x. About 3.8 x 2 units. */
+/**
+ * Low-poly hover car, facing +x, about 4.4 x 2 units. The body is a side profile
+ * extruded across the width, so one list of points defines its silhouette.
+ */
 export function createCarMesh() {
   const car = new THREE.Group();
-  const paint = new THREE.MeshStandardMaterial({ color: 0x12192e, metalness: 0.9, roughness: 0.25 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.6, 1.9), paint);
-  body.position.y = 0.55;
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.35, 1.7), paint);
-  nose.position.set(1.6, 0.45, 0);
-  const cabin = new THREE.Mesh(
-    new THREE.BoxGeometry(1.6, 0.5, 1.5),
-    new THREE.MeshStandardMaterial({ color: 0x0a2a3a, metalness: 1, roughness: 0.05, emissive: 0x0b3b4a }),
-  );
-  cabin.position.set(-0.2, 1.05, 0);
-  // Neon strips along the sides and lights front/back.
-  const stripL = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.08, 0.05), glow(C.ghost));
-  stripL.position.set(0, 0.5, 0.97);
-  const stripR = stripL.clone();
-  stripR.position.z = -0.97;
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 1.4), glow(0xffffff));
-  head.position.set(2.2, 0.55, 0);
-  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 1.7), glow(C.axiom));
-  tail.position.set(-1.92, 0.65, 0);
-  // Under-glow: a soft cyan disc under the car.
+  const paint = new THREE.MeshStandardMaterial({ color: 0x141a33, metalness: 1, roughness: 0.18, envMapIntensity: 1.5 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x07080f, metalness: 0.6, roughness: 0.5 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x0a1a2a, metalness: 1, roughness: 0.02, emissive: 0x0a3a55, envMapIntensity: 2 });
+
+  /** @param {number[][]} pts @param {number} width @param {THREE.Material} mat */
+  const extrudeSide = (pts, width, mat) => {
+    const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 2 });
+    geo.translate(0, 0, -width / 2);
+    return new THREE.Mesh(geo, mat);
+  };
+  const body = extrudeSide([[-2.1, 0.3], [-2.15, 0.75], [-1.2, 0.85], [1.0, 0.8], [2.2, 0.55], [2.35, 0.35], [2.1, 0.22], [-1.9, 0.2]], 1.85, paint);
+  const canopy = extrudeSide([[-1.3, 0.82], [-0.9, 1.25], [0.2, 1.28], [1.05, 0.82]], 1.4, glass);
+  const skirt = extrudeSide([[-2.0, 0.12], [-2.05, 0.3], [2.1, 0.3], [2.0, 0.12]], 2.0, dark);
+
+  // Rear wing on two struts.
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 2.1), paint);
+  wing.position.set(-1.95, 1.15, 0);
+  const strutL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.35, 0.06), dark);
+  strutL.position.set(-1.9, 0.95, 0.6);
+  const strutR = strutL.clone();
+  strutR.position.z = -0.6;
+  const wingEdge = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 2.1), neon(C.axiom));
+  wingEdge.position.set(-2.2, 1.15, 0);
+
+  // Lights: two slim headlights, a full-width tail bar, neon along the sills.
+  const headL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 0.55), neon(0xe8fbff));
+  headL.position.set(2.27, 0.48, 0.55);
+  const headR = headL.clone();
+  headR.position.z = -0.55;
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 1.8), neon(C.axiom));
+  tail.position.set(-2.18, 0.62, 0);
+  const sillL = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.05, 0.04), neon(C.ghost));
+  sillL.position.set(0.05, 0.3, 1.0);
+  const sillR = sillL.clone();
+  sillR.position.z = -1.0;
+
+  // Hover pads instead of wheels, glowing underneath.
+  const padGeo = new THREE.CylinderGeometry(0.38, 0.42, 0.16, 20);
+  const padRim = new THREE.CylinderGeometry(0.4, 0.4, 0.03, 20);
+  for (const [x, z] of [[1.35, 0.85], [1.35, -0.85], [-1.35, 0.85], [-1.35, -0.85]]) {
+    const pad = new THREE.Mesh(padGeo, dark);
+    pad.position.set(x, 0.12, z);
+    const rim = new THREE.Mesh(padRim, neon(C.ghost));
+    rim.position.set(x, 0.03, z);
+    car.add(pad, rim);
+  }
+
   const under = new THREE.Mesh(
-    new THREE.PlaneGeometry(6, 4),
-    new THREE.MeshBasicMaterial({ color: C.ghost, map: radialGlow(), transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending }),
+    new THREE.PlaneGeometry(7, 4.5),
+    new THREE.MeshBasicMaterial({ color: C.ghost, map: radialGlow(), transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }),
   );
   under.rotation.x = -Math.PI / 2;
-  under.position.y = 0.03;
-  car.add(body, nose, cabin, stripL, stripR, head, tail, under);
+  under.position.y = -0.1;
+  // Headlight wash on the road ahead.
+  const wash = new THREE.Mesh(
+    new THREE.PlaneGeometry(10, 5),
+    new THREE.MeshBasicMaterial({ color: 0xbfefff, map: radialGlow(), transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }),
+  );
+  wash.rotation.x = -Math.PI / 2;
+  wash.position.set(7, -0.1, 0);
+  car.add(body, canopy, skirt, wing, strutL, strutR, wingEdge, headL, headR, tail, sillL, sillR, under, wash);
 
-  const lights = new THREE.SpotLight(0xcff6ff, 60, 40, 0.45, 0.6, 1.4);
+  const lights = new THREE.SpotLight(0xcff6ff, 80, 45, 0.5, 0.6, 1.4);
   lights.position.set(2, 0.8, 0);
   lights.target.position.set(12, 0, 0);
   car.add(lights, lights.target);
   return car;
+}
+
+/**
+ * Light trails behind the tail lights: two ribbons through the last N positions,
+ * brighter at the car and fading out. Additive, so bloom turns them into streaks.
+ * @param {THREE.Scene} scene
+ */
+function createTrails(scene, n = 12) {
+  const make = () => {
+    const pos = new Float32Array(n * 2 * 3);
+    const col = new Float32Array(n * 2 * 3);
+    const idx = [];
+    for (let i = 0; i < n - 1; i++) {
+      const a = i * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    return { pos, col, geo, hist: /** @type {THREE.Vector3[]} */ ([]) };
+  };
+  const ribbons = [make(), make()];
+  const base = new THREE.Color(C.axiom);
+  return {
+    /** @param {THREE.Object3D} car @param {number} speed px/s */
+    update(car, speed) {
+      const strength = THREE.MathUtils.clamp((speed - 120) / 160, 0, 1);
+      ribbons.forEach((r, side) => {
+        const p = new THREE.Vector3(-2.2, 0.62, side ? 0.75 : -0.75).applyMatrix4(car.matrixWorld);
+        r.hist.unshift(p);
+        if (r.hist.length > n) r.hist.pop();
+        for (let i = 0; i < n; i++) {
+          const q = r.hist[Math.min(i, r.hist.length - 1)];
+          r.pos.set([q.x, q.y - 0.12, q.z, q.x, q.y + 0.12, q.z], i * 6);
+          const f = (1 - i / n) * strength;
+          r.col.set([base.r * f, base.g * f, base.b * f, base.r * f, base.g * f, base.b * f], i * 6);
+        }
+        r.geo.attributes.position.needsUpdate = true;
+        r.geo.attributes.color.needsUpdate = true;
+      });
+    },
+  };
 }
 
 /** Robot police drone: a magenta core, four rotors and a siren light. */
@@ -81,6 +156,14 @@ function createDroneMesh() {
     rotors.push(rotor);
     g.add(arm, rotor);
   }
+  // Searchlight pool on the street under the drone.
+  const spot = new THREE.Mesh(
+    new THREE.PlaneGeometry(6, 6),
+    new THREE.MeshBasicMaterial({ color: C.axiom, map: radialGlow(), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }),
+  );
+  spot.rotation.x = -Math.PI / 2;
+  spot.position.y = -3.4;
+  g.add(spot);
   const siren = new THREE.PointLight(C.axiom, 0, 18, 1.5);
   siren.position.y = 1;
   g.add(siren);
@@ -96,6 +179,7 @@ function createDroneMesh() {
 export function createActors(scene, zone) {
   const car = createCarMesh();
   scene.add(car);
+  const trails = createTrails(scene);
 
   const drones = zone.drones.map(() => {
     const m = createDroneMesh();
@@ -131,7 +215,7 @@ export function createActors(scene, zone) {
   const sparkGeo = new THREE.BufferGeometry();
   sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
   sparkGeo.setAttribute('color', new THREE.BufferAttribute(sparkCol, 3));
-  const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ size: 0.35, vertexColors: true, transparent: true, depthWrite: false }));
+  const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ size: 0.6, map: radialGlow(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
   sparks.frustumCulled = false;
   scene.add(sparks);
   let nextSpark = 0;
@@ -158,6 +242,8 @@ export function createActors(scene, zone) {
       // Lean into turns and drifts.
       const side = c.vx * -Math.sin(c.angle) + c.vy * Math.cos(c.angle);
       car.rotation.x = THREE.MathUtils.clamp(side * 0.002, -0.18, 0.18);
+      car.updateMatrixWorld();
+      trails.update(car, Math.hypot(c.vx, c.vy));
 
       z.drones.forEach((d, i) => {
         const m = drones[i];
