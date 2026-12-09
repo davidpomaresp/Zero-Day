@@ -4,7 +4,7 @@ import { S, yaw } from './space.js';
 import { C } from './palette.js';
 import { visionPolygon, DRONE } from '../core/drone.js';
 import { radialGlow, hash } from './textures.js';
-import { bake, createRobot } from './robots.js';
+import { bake, createRobot, createRobotMesh } from './robots.js';
 
 /** @typedef {import('../core/escape.js').Escape} Escape */
 
@@ -124,8 +124,9 @@ const CIV_PAINTS = [0xe8e8f0, 0x2a2e44, 0xffb547, 0x3ef0ff, 0xff6aa8, 0x8affc1, 
  * into two meshes. Facing +x like the player's car.
  * @param {number} seed
  */
-function createCivMesh(seed) {
+export function createCivMesh(seed) {
   const r = (/** @type {number} */ k) => hash(seed, k);
+  if (r(12) < 0.25) return createCivRider(seed);
   const g = new THREE.Group();
   const paint = new THREE.MeshStandardMaterial({ color: CIV_PAINTS[Math.floor(r(1) * CIV_PAINTS.length)] });
   const glass = new THREE.MeshStandardMaterial({ color: 0x0a1a2a });
@@ -176,6 +177,58 @@ function createCivMesh(seed) {
   box(len * 0.9, 0.06, 1.95, 0, 0.2, neon([C.violet, C.amber, C.ghost, 0x9dff6a][Math.floor(r(3) * 4)]));
   box(len * 0.85, 0.2, 1.8, 0, 0.18, dark);
   return bake(g);
+}
+
+/**
+ * A civilian robot on a bike or an e-scooter. The bikes are kept very simple, the way
+ * minimal arcade bike games draw them: one low wedge, two neon rings for wheels.
+ * @param {number} seed
+ */
+function createCivRider(seed) {
+  const r = (/** @type {number} */ k) => hash(seed, k);
+  const g = new THREE.Group();
+  const neonColor = [C.ghost, C.amber, 0x9dff6a, C.violet, 0xff6aa8][Math.floor(r(13) * 5)];
+  const paint = new THREE.MeshStandardMaterial({ color: CIV_PAINTS[Math.floor(r(1) * CIV_PAINTS.length)] });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x0b0c12 });
+  const ring = neon(neonColor);
+  const bike = r(14) < 0.6;
+  /** @param {THREE.BufferGeometry} geo @param {THREE.Material} m @param {number} x @param {number} y */
+  const add = (geo, m, x, y) => {
+    const b = new THREE.Mesh(geo, m);
+    b.position.set(x, y, 0);
+    g.add(b);
+    return b;
+  };
+  const wheel = bike ? 0.55 : 0.22;
+  for (const x of bike ? [1.1, -1.1] : [0.55, -0.5]) {
+    add(new THREE.TorusGeometry(wheel, bike ? 0.1 : 0.06, 6, 20), dark, x, wheel);
+    add(new THREE.TorusGeometry(wheel - 0.05, 0.03, 4, 20), ring, x, wheel);
+  }
+  let seat = 0.3;
+  if (bike) {
+    add(new THREE.BoxGeometry(2.3, 0.35, 0.45), paint, 0, 0.85).rotation.z = 0.06;
+    add(new THREE.BoxGeometry(0.9, 0.3, 0.5), paint, 0.8, 1.05).rotation.z = -0.35;
+    add(new THREE.BoxGeometry(2.1, 0.04, 0.47), ring, 0, 0.66);
+    seat = 1.0;
+  } else {
+    add(new THREE.BoxGeometry(1.15, 0.08, 0.36), dark, 0, 0.24);
+    add(new THREE.BoxGeometry(1.05, 0.03, 0.38), ring, 0, 0.2);
+    add(new THREE.CylinderGeometry(0.04, 0.04, 1.2, 6), paint, 0.58, 0.82).rotation.z = 0.2;
+    add(new THREE.BoxGeometry(0.06, 0.06, 0.7), dark, 0.46, 1.4);
+  }
+  add(new THREE.BoxGeometry(0.06, 0.1, 0.3), neon(0xe8fbff), bike ? 1.2 : 0.62, bike ? 1.0 : 0.5);
+  add(new THREE.BoxGeometry(0.06, 0.1, 0.3), neon(0xff2040), bike ? -1.18 : -0.58, bike ? 0.95 : 0.3);
+  // Only robots with legs and a body sit on a bike: no spiders or orbs.
+  let rs = seed * 31;
+  while (![0, 1, 2, 4].includes(Math.floor(hash(rs, 3) * 10))) rs++;
+  const robot = createRobotMesh(rs);
+  robot.scale.multiplyScalar(0.8);
+  robot.position.set(bike ? -0.3 : 0, seat - (bike ? 0.35 : 0), 0);
+  if (bike) robot.rotation.z = -0.3;
+  g.add(robot);
+  const out = bake(g);
+  out.userData.rider = true;
+  return out;
 }
 
 /**
@@ -401,7 +454,7 @@ export function createActors(scene, run) {
       for (const v of z.civs) {
         const m = /** @type {THREE.Group} */ (civs.get(v.id));
         const wreck = v.state === 'wreck';
-        m.position.set(v.car.x * S, wreck ? 0.05 : 0.18 + Math.sin(now * 3 + v.look) * 0.03, v.car.y * S);
+        m.position.set(v.car.x * S, wreck ? 0.05 : m.userData.rider ? 0 : 0.18 + Math.sin(now * 3 + v.look) * 0.03, v.car.y * S);
         m.rotation.set(wreck ? 0.2 : 0, yaw(v.car.angle), wreck ? -0.15 : 0);
         if (wreck && Math.random() < 0.15) this.burst(v.car.x, v.car.y, 1, 0x444a66, 1);
       }
