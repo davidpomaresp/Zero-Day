@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { S, yaw } from './space.js';
 import { road as R, along, heightAt, project, HIGHWAY } from '../core/highway.js';
-import { firGeometry, cedarGeometry, mapleGeometry, fernGeometry, rockGeometry } from './forest.js';
+import { firGeometry, cedarGeometry, mapleGeometry, fernGeometry, rockGeometry, bushGeometry } from './forest.js';
 import { createCarMesh, createCivMesh } from './actors.js';
 import { createTrooperRig } from './troopers3d.js';
 import { signTexture } from './shops.js';
@@ -175,8 +175,8 @@ function createMountains(center, rx, rz) {
   }
   // The volcano, ahead of you for most of the drive: a lone snow cone above the ridges.
   const end = along(R, R.end);
-  const vx = end.x * S + 260, vz = end.y * S - 1300;
-  const cone = new THREE.ConeGeometry(520, 460, 64, 12);
+  const vx = end.x * S + 200, vz = end.y * S - 1000;
+  const cone = new THREE.ConeGeometry(620, 760, 64, 14);
   const p = cone.getAttribute('position');
   const col = [];
   const rock = new THREE.Color(0x7d8990), snow = new THREE.Color(0xeef2f4), shade = new THREE.Color(0xb9c4cc);
@@ -185,14 +185,14 @@ function createMountains(center, rx, rz) {
     const a = Math.atan2(z, x);
     const ridges = 1 + (fbm(a * 3 + 5, y / 90) - 0.5) * 0.35;
     p.setXYZ(i, x * ridges, y, z * ridges);
-    const u = (y + 230) / 460;
+    const u = (y + 380) / 760;
     const line = 0.42 + (fbm(a * 6, 1) - 0.5) * 0.25;
     const c = u > line ? snow.clone().lerp(shade, Math.max(0, Math.sin(a + 0.6)) * 0.5) : rock.clone().lerp(snow, smooth(line - 0.1, line, u) * 0.6);
     col.push(c.r, c.g, c.b);
   }
   cone.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   const volcano = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
-  volcano.position.set(vx, 150, vz);
+  volcano.position.set(vx, 300, vz);
   g.add(volcano);
   return g;
 }
@@ -546,7 +546,7 @@ export function createHighwayView(renderer) {
       maple: { geo: mapleGeometry(1), list: [] },
       fern: { geo: fernGeometry(), list: [] },
       rock: { geo: rockGeometry(1), list: [] },
-      bush: { geo: mapleGeometry(7), list: [] },
+      bush: { geo: bushGeometry(7), list: [] },
     };
     const spacing = 44; // px between candidate spots
     for (let y = oy; y < oy + rows * cell; y += spacing) {
@@ -616,7 +616,7 @@ export function createHighwayView(renderer) {
       k.list.forEach(([x, y, z, size, rot], i) => {
         q.setFromAxisAngle(v.set(0, 1, 0), rot);
         const lean = name.startsWith('fir') ? 1 : 1;
-        m.compose(v.set(x, y, z), q, name === 'bush' ? sc.set(size * 1.6, size * 0.7, size * 1.6) : sc.set(size * (name === 'maple' ? 1.3 : 0.9) * lean, size, size * (name === 'maple' ? 1.3 : 0.9)));
+        m.compose(v.set(x, y, z), q, name === 'bush' ? sc.set(size, size * 0.8, size) : sc.set(size * (name === 'maple' ? 1.3 : 0.9) * lean, size, size * (name === 'maple' ? 1.3 : 0.9)));
         inst.setMatrixAt(i, m);
         const h = hash2(i, name.length);
         tint.setRGB(0.82 + h * 0.3, 0.85 + h * 0.25, 0.8 + h * 0.22);
@@ -673,7 +673,7 @@ export function createHighwayView(renderer) {
   place(R.start + 900, 82, highwaySign('NORTH  26\nPine Hollow   18\nCascade Pass   41', 9, 4.4));
   place(GORGE.s0 - 300, 82, highwaySign('Scenic Gorge\nNext 3 Miles', 7, 3, { color: '#6b4a2b' }));
   place(BRIDGE.s0 - 400, 82, highwaySign('BRIDGE MAY BE ICY', 5, 2.6, { color: '#e8c23a', fg: '#111111' }));
-  place(BRIDGE.s0 - 120, 82, highwaySign('Silver Fork River', 7, 1.6));
+  place(BRIDGE.s0 - 120, 82, highwaySign('Silver Fork River', 7, 1.6, { font: 'bold 52px "Helvetica Neue", Arial, sans-serif' }));
   place(CUT.s0 - 200, 82, highwaySign('ELEV 2400 FT', 4.4, 1.6));
   place(CUT.s1 + 200, 82, highwaySign('FALLING ROCKS', 5, 2.4, { color: '#e8c23a', fg: '#111111' }));
   place(R.end - 1300, 82, highwaySign('TÚNEL  ·  1 MILE\nPRÓXIMAMENTE', 9, 3.6));

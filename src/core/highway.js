@@ -20,10 +20,11 @@ export const HIGHWAY = Object.freeze({
   traffic: 16,              // vehicles going your way
   trafficSpeed: [150, 225],
   laneChange: 1.6,          // seconds to drift across one lane
-  cop: { car: 290, bike: 295, hp: { car: 3, bike: 1 } },
+  cop: { car: 306, bike: 322, hp: { car: 3, bike: 1 } }, // a touch faster than you: lose them in the traffic
   lostBehind: 900,          // px: a patrol this far back has lost you
   pinTime: 2.5,
-  shot: { range: 220, every: 1.4, speed: 420, damage: 5 },
+  shot: { range: 200, every: 2.2, speed: 420, damage: 4, spread: 0.12 },
+  ram: { damage: 5, every: 1.8 },
   railDamage: 0.05,         // hp per px/s of sideways speed into a rail, above railSafe
   railSafe: 60,
   bumpDamage: 0.12,
@@ -52,7 +53,7 @@ export const HEIGHTS = Object.freeze([[0, 0], [900, 2], [2600, -1], [4300, -4], 
 /**
  * @typedef {{ x: Float64Array, y: Float64Array, tx: Float64Array, ty: Float64Array, s: Float64Array, length: number, step: number, start: number, end: number }} Road
  * @typedef {{ id: string, kind: 'car' | 'van' | 'truck', s: number, d: number, from: number, to: number, t: number, speed: number, want: number, len: number, blink: number, hit: number }} Traffic
- * @typedef {{ id: string, kind: 'car' | 'bike', s: number, d: number, speed: number, hp: number, state: 'chase' | 'wrecked' | 'lost', side: number, cooldown: number, x: number, y: number, angle: number }} Patrol
+ * @typedef {{ id: string, kind: 'car' | 'bike', s: number, d: number, speed: number, hp: number, state: 'chase' | 'wrecked' | 'lost', side: number, cooldown: number, ram: number, x: number, y: number, angle: number }} Patrol
  * @typedef {{ x: number, y: number, vx: number, vy: number, life: number }} Shot
  * @typedef {{ type: 'crash' | 'bump' | 'ram', speed: number } | { type: 'shot' } | { type: 'hit' | 'wrecked' | 'lost' | 'trooperShot', by: string }
  *   | { type: 'blasted' } | { type: 'arrived' } | { type: 'busted' } | { type: 'destroyed' } | { type: 'level', level: number }} HighwayEvent
@@ -228,10 +229,10 @@ export function createHighway(from = {}) {
   const cars = Math.min(3, level), bikes = level >= 3 ? 2 : level >= 2 ? 1 : 0;
   for (let k = 0; k < cars + bikes; k++) {
     const kind = k < cars ? 'car' : 'bike';
-    const s = s0 - 260 - k * 90;
+    const s = s0 - 170 - k * 70;
     const d = HIGHWAY.lanes[k % 3];
     const q = along(r, s, d);
-    h.cops.push({ id: `p${h.nextId++}`, kind, s, d, speed: v, hp: HIGHWAY.cop.hp[kind], state: 'chase', side: k % 2 ? 1 : -1, cooldown: 1 + k * 0.4, x: q.x, y: q.y, angle: q.angle });
+    h.cops.push({ id: `p${h.nextId++}`, kind, s, d, speed: v, hp: HIGHWAY.cop.hp[kind], state: 'chase', side: k % 2 ? 1 : -1, cooldown: 1.5 + k * 0.6, ram: 1, x: q.x, y: q.y, angle: q.angle });
   }
   return h;
 }
@@ -473,21 +474,38 @@ function stepPatrols(h, mySpeed, events, dt) {
       }
       targetD = Math.max(-HIGHWAY.rail + 12, Math.min(HIGHWAY.rail - 12, targetD));
       c.d += Math.max(-70 * dt, Math.min(70 * dt, targetD - c.d));
+      // They don't always get round the traffic in time.
+      for (const v of h.traffic) {
+        if (Math.abs(v.s - c.s) < (v.len + 22) / 2 && Math.abs(v.d - c.d) < 16 && c.speed > v.speed + 40) {
+          c.state = 'wrecked';
+          c.speed = v.speed * 0.5;
+          v.speed *= 0.7;
+          h.wrecks++;
+          h.score += HIGHWAY.score.wreck;
+          events.push({ type: 'wrecked', by: c.id });
+          break;
+        }
+      }
+      if (c.state !== 'chase') continue;
       if (behind > HIGHWAY.lostBehind) {
         c.state = 'lost';
         events.push({ type: 'lost', by: c.id });
       }
       // Cars ram: side contact shoves you towards the rail.
       const ds = h.s - c.s, dd = h.d - c.d;
-      if (c.kind === 'car' && Math.abs(ds) < 26 && Math.abs(dd) < 22) {
+      c.ram = Math.max(0, c.ram - dt);
+      if (c.kind === 'car' && c.ram <= 0 && Math.abs(ds) < 26 && Math.abs(dd) < 22) {
         const side = Math.sign(dd) || 1;
         const tx = r.tx[h.hint], ty = r.ty[h.hint];
         h.car.vx += -ty * side * 90;
         h.car.vy += tx * side * 90;
         c.side = -c.side;
         c.d -= side * 6;
+        // After a hit they drop back a moment before trying again.
+        c.speed -= 70;
+        c.ram = HIGHWAY.ram.every;
         events.push({ type: 'ram', speed: 140 });
-        damage(h, 6, events);
+        damage(h, HIGHWAY.ram.damage, events);
       }
       // Bikes shoot from the flank.
       c.cooldown -= dt;
@@ -495,21 +513,27 @@ function stepPatrols(h, mySpeed, events, dt) {
       if (c.kind === 'bike' && c.cooldown <= 0 && dist < HIGHWAY.shot.range) {
         const lead = dist / HIGHWAY.shot.speed;
         const ax = h.car.x + h.car.vx * lead - c.x, ay = h.car.y + h.car.vy * lead - c.y;
-        const al = Math.hypot(ax, ay) || 1;
         const q = along(r, c.s, c.d);
-        h.shots.push({ x: c.x, y: c.y, vx: (ax / al) * HIGHWAY.shot.speed + Math.cos(q.angle) * c.speed, vy: (ay / al) * HIGHWAY.shot.speed + Math.sin(q.angle) * c.speed, life: 0.9 });
+        // Shooting from a moving bike isn't precise.
+        const aim = Math.atan2(ay, ax) + (random(h) - 0.5) * 2 * HIGHWAY.shot.spread;
+        h.shots.push({ x: c.x, y: c.y, vx: Math.cos(aim) * HIGHWAY.shot.speed + Math.cos(q.angle) * c.speed, vy: Math.sin(aim) * HIGHWAY.shot.speed + Math.sin(q.angle) * c.speed, life: 0.9 });
         c.cooldown = HIGHWAY.shot.every;
         events.push({ type: 'trooperShot', by: c.id });
       }
     }
     // Wrecks are something you can hit too.
-    if (c.state === 'wrecked' && Math.abs(h.s - c.s) < 24 && Math.abs(h.d - c.d) < 20 && mySpeed > 40) {
+    c.ram = Math.max(0, c.ram - dt);
+    if (c.state === 'wrecked' && c.ram <= 0 && Math.abs(h.s - c.s) < 24 && Math.abs(h.d - c.d) < 20 && mySpeed > 40) {
+      // You plough the wreck out of the way: it hurts, and it's shoved towards the rail.
       const tx = r.tx[h.hint], ty = r.ty[h.hint];
-      h.car.vx -= tx * mySpeed * 0.6;
-      h.car.vy -= ty * mySpeed * 0.6;
+      h.car.vx -= tx * mySpeed * 0.4;
+      h.car.vy -= ty * mySpeed * 0.4;
       events.push({ type: 'crash', speed: mySpeed });
-      damage(h, mySpeed * 0.08, events);
-      c.s += 30;
+      damage(h, Math.min(14, mySpeed * 0.05), events);
+      c.speed = mySpeed * 0.8;
+      c.d += (c.d >= h.d ? 1 : -1) * 26;
+      c.d = Math.max(-HIGHWAY.rail + 8, Math.min(HIGHWAY.rail - 8, c.d));
+      c.ram = 1;
     }
     const q = along(r, c.s, c.d);
     c.x = q.x;

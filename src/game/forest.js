@@ -138,3 +138,23 @@ export function rockGeometry(seed = 1) {
   out.computeVertexNormals();
   return out;
 }
+
+/** Salal / Oregon grape: a low, lumpy mound of dark glossy leaves, no trunk. @param {number} seed */
+export function bushGeometry(seed = 1) {
+  const r = rng(seed * 29 + 11);
+  const parts = [];
+  const dark = new THREE.Color(0x1f3d1c), light = new THREE.Color(0x3f6a2c);
+  for (let i = 0; i < 5; i++) {
+    const b = new THREE.IcosahedronGeometry(0.28 + r() * 0.12, 1);
+    const pos = b.getAttribute('position');
+    for (let v = 0; v < pos.count; v++) {
+      const k = 0.8 + r() * 0.35;
+      pos.setXYZ(v, pos.getX(v) * k, pos.getY(v) * k * 0.7, pos.getZ(v) * k);
+    }
+    b.translate((r() - 0.5) * 0.5, 0.12 + r() * 0.1, (r() - 0.5) * 0.5);
+    parts.push(paint(b, (y) => dark.clone().lerp(light, Math.max(0, Math.min(1, y * 2.5)))));
+  }
+  const g = mergeGeometries(parts);
+  g.computeVertexNormals();
+  return g;
+}
