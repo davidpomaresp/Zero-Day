@@ -28,7 +28,7 @@ export const HIGHWAY = Object.freeze({
   railDamage: 0.05,         // hp per px/s of sideways speed into a rail, above railSafe
   railSafe: 60,
   bumpDamage: 0.12,
-  score: { perSecond: 40, arrive: 2000, wreck: 300 },
+  score: { perSecond: 20, arrive: 1500, wreck: 300 },
   tunnel: 520,              // the last px are inside the tunnel
 });
 

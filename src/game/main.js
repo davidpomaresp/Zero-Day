@@ -341,7 +341,7 @@ function onTripEvent(e) {
       hud.toast('LOS DEJAS ATRÁS<small>una patrulla menos</small>', 1.4);
       break;
     case 'arrived':
-      hud.toast('PRÓXIMAMENTE<small>una ciudad nueva al otro lado del túnel · +2000</small>', 3.5);
+      hud.toast('PRÓXIMAMENTE<small>una ciudad nueva al otro lado del túnel · +1500</small>', 3.5);
       backIn = 3.2;
       setTimeout(() => (fade.style.opacity = '1'), 2600);
       break;
