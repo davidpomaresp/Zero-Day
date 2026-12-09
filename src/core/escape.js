@@ -9,6 +9,7 @@ import { createCop, copControls, updateCop, hitCop, COP } from './cop.js';
 import { isCovered } from './zone.js';
 import { createTrooper, updateTrooper, updateShots, roadblockSpot, riderSpot, knock, TROOPER, RIDER } from './troopers.js';
 import { createHeli, updateHeli, hitHeli, HELI } from './heli.js';
+import { layRoadblock, smashPieces, updatePieces, BLOCK } from './roadblock.js';
 import { createKits, updateKits, KITS } from './pickups.js';
 import { createProps, smashProps, updateProps } from './props.js';
 import { createTrafficMap, createCiv, createWalker, updateCiv, updateWalker, wreckCiv, flingCiv, spawnTile, TRAFFIC } from './traffic.js';
@@ -62,7 +63,7 @@ export const ESCAPE = Object.freeze({
  *   traffic: import('./traffic.js').TrafficMap | null, civs: import('./traffic.js').Civ[], walkers: import('./traffic.js').Walker[],
  *   props: import('./props.js').Props, covered: boolean, kits: import('./pickups.js').Kit[],
  *   troopers: import('./troopers.js').Trooper[], shots: import('./troopers.js').Shot[], blockIn: number, rideIn: number,
- *   heli: import('./heli.js').Heli, nitro: { burn: number, charge: number }
+ *   heli: import('./heli.js').Heli, nitro: { burn: number, charge: number }, barriers: import('./roadblock.js').Piece[]
  * }} Escape
  * nitro.burn: seconds of boost left (0 = off); nitro.charge: 0..1, ready at 1
  *
@@ -109,6 +110,7 @@ export function createEscape(def, { seed = 1, police = true, traffic = true } = 
     rideIn: 6,
     heli: createHeli(),
     nitro: { burn: 0, charge: 1 },
+    barriers: [],
     spawnIn: 2,
     pinned: 0,
     calm: 0,
@@ -291,6 +293,16 @@ export function stepEscape(e, ctl, dt) {
 
   const level = wantedLevel(e);
   const topSpeed = CAR.maxSpeed * Math.min(1.05, ESCAPE.copSpeed[level] + (e.heli.lit ? HELI.copBoost : 0));
+  for (const cop of e.cops) {
+    if (cop.state !== 'parked') continue;
+    // The checkpoint car pulls out after you once you're on top of it, or gets bored waiting.
+    cop.wreckFor -= dt;
+    if (cop.wreckFor <= 0 || Math.hypot(cop.car.x - e.car.x, cop.car.y - e.car.y) < 90) {
+      cop.state = 'chase';
+      cop.wreckFor = 0;
+      cop.cooldown = 1;
+    }
+  }
   e.cops = e.cops.filter((cop) => {
     const ctlCop = over ? { throttle: 0, steer: 0, handbrake: true } : copControls(cop, e.car, e.field, grid, topSpeed, dt);
     return !updateCop(cop, ctlCop, grid, dt);
@@ -320,6 +332,12 @@ export function stepEscape(e, ctl, dt) {
   // Lamps, fences, benches and bins: you, the police and wrecks all knock them flying.
   for (const p of smashProps(e.props, e.car)) events.push({ type: 'smash', kind: p.kind, x: p.x, y: p.y });
   for (const cop of e.cops) smashProps(e.props, cop.car);
+  for (const p of smashPieces(e.barriers, e.car)) {
+    events.push({ type: 'smash', kind: p.kind, x: p.x, y: p.y });
+    damage(e, BLOCK[p.kind].damage, events);
+  }
+  for (const cop of e.cops) smashPieces(e.barriers, cop.car);
+  e.barriers = updatePieces(e.barriers, e.car, TROOPER.despawn * grid.tile, dt);
   updateProps(e.props, dt);
 
   const kit = updateKits(e.kits, e.car, e.phase === 'running' && e.hp < ESCAPE.hp, dt);
@@ -385,14 +403,18 @@ function stepPoliceExtras(e, covered, level, over, events, dt) {
       const spot = roadblockSpot(e.field, grid, e.car, () => random(e));
       if (spot) {
         events.push({ type: 'roadblock', x: spot.x, y: spot.y });
-        const n = TROOPER.squad[level];
-        // Side by side across the road, facing you.
+        // Barriers across the street, cones in front, a patrol car behind, troopers in cover.
         const a = Math.atan2(e.car.y - spot.y, e.car.x - spot.x);
-        const px = -Math.sin(a), py = Math.cos(a);
-        for (let i = 0; i < n; i++) {
-          const off = (i - (n - 1) / 2) * 22;
-          const x = spot.x + px * off, y = spot.y + py * off;
-          if (!isSolidAtGrid(grid, x, y)) e.troopers.push(createTrooper(`trooper${e.nextId++}`, x, y, a));
+        const lay = layRoadblock(grid, spot, a, () => random(e), level >= 5, () => `bar${e.nextId++}`);
+        e.barriers.push(...lay.pieces);
+        if (lay.car && !e.cops.some((c) => Math.hypot(c.car.x - spot.x, c.car.y - spot.y) < 60)) {
+          const cop = createCop(`cop${e.nextId++}`, lay.car.x, lay.car.y, lay.car.angle);
+          cop.state = 'parked';
+          cop.wreckFor = 30;
+          e.cops.push(cop);
+        }
+        for (const g of lay.guards.slice(0, TROOPER.squad[level])) {
+          if (!isSolidAtGrid(grid, g.x, g.y)) e.troopers.push(createTrooper(`trooper${e.nextId++}`, g.x, g.y, a));
         }
       }
       e.blockIn = TROOPER.every[level];

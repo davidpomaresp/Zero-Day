@@ -14,6 +14,7 @@ import { buildCity, createRain } from './city.js';
 import { createSky } from './sky.js';
 import { createKitsView } from './kitsView.js';
 import { createPoliceView } from './policeView.js';
+import { createRoadblockView } from './roadblockView.js';
 import { ROOF } from './tunnels.js';
 import { daylight, DAY } from '../core/daylight.js';
 import { neonEnvironment } from './textures.js';
@@ -80,6 +81,7 @@ const actors = createActors(scene, run);
 const props = createPropsView(scene, run.props);
 const kits = createKitsView(scene, run.kits);
 const policeView = createPoliceView(scene);
+const roadblocks = createRoadblockView(scene);
 const sky = createSky(scene, { hemi, sun: moon, bloom, city });
 // ?hour=0.75 jumps the clock to that point of the day cycle (0 = midnight-ish, 0.75 = noon).
 const hourOffset = Number(new URLSearchParams(location.search).get('hour') ?? 0) * DAY.length;
@@ -157,7 +159,7 @@ function onEvent(e) {
       audio.boing();
       break;
     case 'roadblock':
-      hud.toast('CONTROL POLICIAL<small>robots armados delante</small>', 1.6);
+      hud.toast('CONTROL POLICIAL<small>busca el hueco o atraviesa las vallas</small>', 1.8);
       break;
     case 'rider':
       hud.toast(e.kind === 'bike' ? 'MOTOS AXIOM<small>te alcanzan por detrás</small>' : 'PATRULLA EN PATINETE<small>te siguen la pista</small>', 1.4);
@@ -267,6 +269,7 @@ function tick(dt, now) {
   props.sync(run.props);
   kits.sync(run.kits, now);
   policeView.sync(run, dt, now);
+  roadblocks.sync(run.barriers, now);
   chase.update(run.car, dt);
   if (overview) {
     camera.position.set(...overview.from);
@@ -313,6 +316,8 @@ if (!capture) requestAnimationFrame(frame);
   view: capture
     ? (/** @type {[number, number, number] | null} */ from, /** @type {[number, number, number]} */ to) => (overview = from ? { from, to } : null)
     : undefined,
+  /** Sets up a checkpoint ahead on the next step, for recordings. */
+  block: capture ? () => (run.blockIn = 0) : undefined,
   /** Sets the wanted meter (0-100), to record the later police waves. */
   heat: capture ? (/** @type {number} */ v) => (run.wanted.value = v) : undefined,
   /** Moves the car, for recording shots of a given spot. */
