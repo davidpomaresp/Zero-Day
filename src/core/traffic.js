@@ -82,8 +82,10 @@ function carMay(/** @type {TrafficMap} */ m, /** @type {number} */ i, /** @type 
 }
 
 /**
- * @typedef {'drive' | 'wreck'} CivState
- * @typedef {{ id: string, car: Car, dir: number, speed: number, cruise: number, state: CivState, timer: number, look: number, next: number }} Civ
+ * @typedef {'drive' | 'flung' | 'wreck'} CivState
+ * @typedef {{ id: string, car: Car, dir: number, speed: number, cruise: number, state: CivState, timer: number, look: number, next: number,
+ *   ride: 'scooter' | 'bike' | null, z: number, vz: number, spin: number }} Civ
+ *   ride: a robot on two wheels instead of a car (a quarter of the traffic); z/vz/spin: in the air after a hit
  *   next: index of the tile it is heading for; look: seed for the renderer (model, colour)
  * @typedef {'walk' | 'dodge' | 'flung' | 'down'} WalkerState
  * @typedef {{ id: string, x: number, y: number, z: number, vx: number, vy: number, vz: number, dir: number, speed: number, state: WalkerState, timer: number, look: number, next: number, spin: number }} Walker
@@ -144,6 +146,9 @@ export function spawnTile(m, player, ok, rnd, others, near = TRAFFIC.spawnNear) 
   return -1;
 }
 
+/** A quarter of the traffic rides scooters and bikes, picked from the same seed the renderer uses. @param {number} look */
+export const civRide = (look) => (look % 4 !== 0 ? null : look % 20 < 12 ? 'bike' : 'scooter');
+
 /** @param {TrafficMap} m @param {number} i @param {string} id @param {() => number} rnd @returns {Civ | null} */
 export function createCiv(m, i, id, rnd) {
   const dirs = [0, 1, 2, 3].filter((d) => carMay(m, i, d) && (d % 2 === 0 ? m.laneH[i] !== 2 : m.laneV[i] !== 2));
@@ -151,7 +156,8 @@ export function createCiv(m, i, id, rnd) {
   const dir = dirs[Math.floor(rnd() * dirs.length)];
   const c = centre(m, i);
   const cruise = TRAFFIC.carSpeed[0] + rnd() * (TRAFFIC.carSpeed[1] - TRAFFIC.carSpeed[0]);
-  return { id, car: createCar(c.x, c.y, (dir * Math.PI) / 2), dir, speed: cruise * 0.5, cruise, state: 'drive', timer: 0, look: Math.floor(rnd() * 1e6), next: i };
+  const look = Math.floor(rnd() * 1e6);
+  return { id, car: createCar(c.x, c.y, (dir * Math.PI) / 2), dir, speed: cruise * 0.5, cruise, state: 'drive', timer: 0, look, next: i, ride: civRide(look), z: 0, vz: 0, spin: 0 };
 }
 
 /** @param {TrafficMap} m @param {number} i @param {string} id @param {() => number} rnd @returns {Walker} */
@@ -176,6 +182,26 @@ export function createWalker(m, i, id, rnd) {
  */
 export function updateCiv(v, m, grid, obstacles, rnd, dt) {
   const c = v.car;
+  if (v.state === 'flung') {
+    // Scooter and rider through the air, then a bounce or two down the road.
+    c.x += c.vx * dt;
+    c.y += c.vy * dt;
+    v.z += v.vz * dt;
+    v.vz -= 900 * dt;
+    v.spin += 12 * dt;
+    if (v.z <= 0) {
+      v.z = 0;
+      if (Math.abs(v.vz) > 120) {
+        v.vz = -v.vz * 0.35;
+        c.vx *= 0.5;
+        c.vy *= 0.5;
+      } else {
+        v.state = 'wreck';
+        v.timer = TRAFFIC.wreckTime;
+      }
+    }
+    return true;
+  }
   if (v.state === 'wreck') {
     updateCar(c, { throttle: 0, steer: 0, handbrake: true }, grid, dt);
     v.timer -= dt;
@@ -216,6 +242,21 @@ export function updateCiv(v, m, grid, obstacles, rnd, dt) {
   c.vx = DX[v.dir] * v.speed;
   c.vy = DY[v.dir] * v.speed;
   return true;
+}
+
+/**
+ * Sends a scooter or bike flying, rider and all.
+ * @param {Civ} v @param {{ x: number, y: number, vx: number, vy: number }} by
+ */
+export function flingCiv(v, by) {
+  const c = v.car;
+  const dx = c.x - by.x, dy = c.y - by.y;
+  const d = Math.hypot(dx, dy) || 1;
+  const speed = Math.hypot(by.vx, by.vy);
+  v.state = 'flung';
+  c.vx = by.vx * 0.9 + (dx / d) * 90;
+  c.vy = by.vy * 0.9 + (dy / d) * 90;
+  v.vz = 200 + speed * 0.9;
 }
 
 /** Turns a civilian car into a sliding wreck after a crash. */

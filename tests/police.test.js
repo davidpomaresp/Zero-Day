@@ -49,7 +49,7 @@ describe('troopers on foot', () => {
     expect(t.state).toBe('flung');
   });
 
-  it('set up roadblocks once you have two stars, not before', () => {
+  it('set up roadblocks once you have three stars, not before', () => {
     const e = createEscape(city, { seed: 5, traffic: false });
     e.spawnIn = Infinity;
     const hold = () => Object.assign(e.car, { x: 46 * 32, y: 50 * 32, angle: -Math.PI / 2, vx: 0, vy: -150 });
@@ -59,7 +59,7 @@ describe('troopers on foot', () => {
       e.wanted.value = 0;
     }
     expect(e.troopers.length).toBe(0);
-    raiseAlert(e.wanted, 45);
+    raiseAlert(e.wanted, 65);
     /** @type {string[]} */
     const types = [];
     for (let s = 0; s < 6; s += dt) {
@@ -67,9 +67,9 @@ describe('troopers on foot', () => {
       e.hp = 100;
       types.push(...stepEscape(e, { throttle: 0, steer: 0, handbrake: false }, dt).map((v) => v.type));
     }
-    expect(wantedLevel(e)).toBeGreaterThanOrEqual(2);
+    expect(wantedLevel(e)).toBeGreaterThanOrEqual(3);
     expect(types).toContain('roadblock');
-    expect(e.troopers.length).toBeGreaterThanOrEqual(TROOPER.squad[2]);
+    expect(e.troopers.length).toBeGreaterThanOrEqual(TROOPER.squad[3]);
   });
 });
 
@@ -127,8 +127,8 @@ describe('riders', () => {
     expect(closest).toBeLessThan(90);
   });
 
-  it('scooters only tail you at one star, and shoot from two', () => {
-    for (const [level, shoots] of /** @type {[number, boolean][]} */ ([[1, false], [2, true]])) {
+  it('scooters only tail you at two stars, and shoot from three', () => {
+    for (const [level, shoots] of /** @type {[number, boolean][]} */ ([[2, false], [3, true]])) {
       const t = createTrooper('t2', 16, 48, 0, 'scooter');
       const car = createCar(120, 48);
       /** @type {import('../src/core/troopers.js').Shot[]} */

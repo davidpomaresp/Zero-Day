@@ -11,7 +11,7 @@ import { createTrooper, updateTrooper, updateShots, roadblockSpot, riderSpot, kn
 import { createHeli, updateHeli, hitHeli, HELI } from './heli.js';
 import { createKits, updateKits, KITS } from './pickups.js';
 import { createProps, smashProps, updateProps } from './props.js';
-import { createTrafficMap, createCiv, createWalker, updateCiv, updateWalker, wreckCiv, spawnTile, TRAFFIC } from './traffic.js';
+import { createTrafficMap, createCiv, createWalker, updateCiv, updateWalker, wreckCiv, flingCiv, spawnTile, TRAFFIC } from './traffic.js';
 
 /** @typedef {import('./zone.js').ZoneDef} ZoneDef */
 /** @typedef {import('./car.js').Car} Car */
@@ -24,23 +24,23 @@ import { createTrafficMap, createCiv, createWalker, updateCiv, updateWalker, wre
  */
 export const ESCAPE = Object.freeze({
   hp: 100,
-  heatPerSecond: 0.45,          // wanted level +1 about every 45 s on its own
-  heatPerWreck: 12,
-  heatPerDrone: 20,
-  maxCops: [2, 3, 4, 6, 8, 10],  // by wanted level 0..5
-  copSpeed: [0.72, 0.78, 0.84, 0.9, 0.95, 1], // share of your top speed
-  spawnEvery: [5, 4.5, 4, 3.2, 2.6, 2],
+  heatPerSecond: 0.2,           // wanted level +1 about every 100 s on its own
+  heatPerWreck: 6,
+  heatPerDrone: 10,
+  maxCops: [1, 2, 3, 4, 5, 6],   // by wanted level 0..5
+  copSpeed: [0.66, 0.72, 0.78, 0.83, 0.87, 0.91], // share of your top speed
+  spawnEvery: [8, 7, 6, 5, 4.2, 3.5],
   spawnMin: 14,                 // tiles away from you, so they never pop up in your face
   spawnMax: 26,
   radius: 13,                   // cars collide as circles
-  ramDamage: 0.08,              // per px/s of closing speed above ramSafe
+  ramDamage: 0.06,              // per px/s of closing speed above ramSafe
   ramSafe: 60,
   takedownSpeed: 230,           // ram a cop this hard and it takes a hit too
   wallDamage: 0.07,
   wallSafe: 110,
   droneZap: 8,
-  heatPerWalker: 4,             // five robots run over = one more star; one by accident barely shows
-  heatPerCrash: 2,              // smashing into a civilian car hard
+  heatPerWalker: 2.5,           // eight robots run over = one more star; one by accident barely shows
+  heatPerCrash: 0.8,             // smashing into a civilian car hard
   civDamage: 0.5,               // civilian cars are softer than patrol cars
   repairDelay: 4,               // seconds without a scratch before the chassis starts to self-repair
   repairRate: 3,                // hp per second
@@ -454,6 +454,18 @@ function stepTraffic(e, m, events, dt) {
   e.civs = e.civs.filter((v) => updateCiv(v, m, grid, obstacles, rnd, dt));
 
   for (const v of e.civs) {
+    if (v.ride) {
+      // Two wheels don't stop a car: anything that hits them sends them flying.
+      if (v.state !== 'drive') continue;
+      const hitBy = [e.car, ...e.cops.map((c) => c.car)].find((c) => Math.hypot(c.x - v.car.x, c.y - v.car.y) < TRAFFIC.hitRadius + c.half && Math.hypot(c.vx, c.vy) > 40);
+      if (!hitBy) continue;
+      flingCiv(v, hitBy);
+      if (hitBy === e.car) {
+        events.push({ type: 'walkerHit', by: v.id });
+        if (e.police) raiseAlert(e.wanted, ESCAPE.heatPerWalker);
+      }
+      continue;
+    }
     const closing = collideCars(e.car, v.car, grid);
     if (closing > 40) {
       const fresh = v.state === 'drive';
@@ -468,7 +480,8 @@ function stepTraffic(e, m, events, dt) {
     for (const cop of e.cops) if (collideCars(cop.car, v.car, grid) > 60) wreckCiv(v);
   }
   for (let i = 0; i < e.civs.length; i++) {
-    for (let j = i + 1; j < e.civs.length; j++) collideCars(e.civs[i].car, e.civs[j].car, grid);
+    if (e.civs[i].ride) continue;
+    for (let j = i + 1; j < e.civs.length; j++) if (!e.civs[j].ride) collideCars(e.civs[i].car, e.civs[j].car, grid);
   }
 
   e.walkers = e.walkers.filter((w) => {

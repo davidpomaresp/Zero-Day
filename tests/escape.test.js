@@ -28,9 +28,9 @@ describe('endless escape', () => {
     expect(Math.hypot(cop.x - e.car.x, cop.y - e.car.y)).toBeGreaterThan(ESCAPE.spawnMin * 32 * 0.5);
   });
 
-  it('a car that just sits there is caught within a minute', () => {
+  it('a car that just sits there is caught within two minutes', () => {
     const e = createEscape(city);
-    run(e, idle, 60);
+    run(e, idle, 120);
     expect(e.phase).not.toBe('running');
     expect(e.cops.length).toBeGreaterThan(0);
   });
@@ -42,7 +42,7 @@ describe('endless escape', () => {
     /** @type {Map<string, { born: number, closest: number }>} */
     const seen = new Map();
     const home = { ...e.car };
-    for (let t = 0; t < 60; t += dt) {
+    for (let t = 0; t < 120; t += dt) {
       stepEscape(e, idle, dt);
       // Nail the player down: rams would shove it along the street and turn this into a race.
       Object.assign(e.car, home);
@@ -54,8 +54,8 @@ describe('endless escape', () => {
       }
     }
     // Spawns are at most 26 tiles away by road: 15 s is plenty to arrive.
-    const old = [...seen.values()].filter((s) => s.born < 45);
-    expect(old.length).toBeGreaterThanOrEqual(3);
+    const old = [...seen.values()].filter((s) => s.born < 105);
+    expect(old.length).toBeGreaterThanOrEqual(2);
     for (const s of old) expect(s.closest).toBeLessThan(ESCAPE.radius * 2 + 4);
   });
 

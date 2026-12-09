@@ -3,12 +3,12 @@
 /** @typedef {import('./car.js').Car} Car */
 
 /**
- * The AXIOM helicopter. It turns up at four stars and hangs over you with a
+ * The AXIOM helicopter. It turns up at five stars and hangs over you with a
  * searchlight. While you're in the light, the patrol cars drive faster and the
  * heat keeps climbing. Tunnels hide you; shoot it enough and it goes down.
  */
 export const HELI = Object.freeze({
-  level: 4,           // wanted level it shows up at
+  level: 5,           // wanted level it shows up at
   speed: 290,         // px/s: almost your top speed, so it really chases you
   lightRadius: 40,    // px on the ground
   lightOn: 5,         // the searchlight sweeps for this long...
@@ -21,7 +21,7 @@ export const HELI = Object.freeze({
   heatLit: 0.6,       // extra heat per second while lit
   copBoost: 0.08,     // share of top speed patrol cars gain while you're lit
   score: 600,
-  heat: 25,
+  heat: 15,
 });
 
 /**
