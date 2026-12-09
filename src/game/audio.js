@@ -85,6 +85,8 @@ export function createAudio() {
       sirenGain.gain.setTargetAtTime(near * near * 0.05, ctx.currentTime, 0.2);
     },
     shot: () => blip(900, 0.12, 'square', 0.05),
+    /** Enemy rifle: lower and buzzier than yours. */
+    zap: () => blip(420, 0.15, 'sawtooth', 0.035),
     crash: (/** @type {number} */ strength) => blip(120, 0.3, 'triangle', Math.min(0.3, strength / 800)),
     alarm: () => blip(700, 0.4, 'sawtooth', 0.06),
     downed: () => blip(300, 0.5, 'square', 0.08),

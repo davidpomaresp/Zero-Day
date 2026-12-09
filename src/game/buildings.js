@@ -127,6 +127,33 @@ const TOWER_PALETTES = [
   ['#8affc1', '#2a6a5a', '#3ef0ff'],
 ];
 const RIMS = [C.violet, C.ghost, C.axiom, C.amber];
+const SIGN_COLORS = [0xff2e88, 0x3ef0ff, 0xffb547, 0x8affc1, 0xff5a3c, 0x7a5cff];
+const SIGN_WORDS = ['ホテル', 'BAR', 'ラーメン', 'PACHI', '酒', 'カラオケ'];
+
+/** Vertical neon sign: dark board, glowing border and stacked characters. */
+function verticalSign(/** @type {string} */ word, /** @type {number} */ color) {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 256;
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  const hex = '#' + color.toString(16).padStart(6, '0');
+  g.fillStyle = '#0a0612';
+  g.fillRect(0, 0, 64, 256);
+  g.strokeStyle = hex;
+  g.lineWidth = 5;
+  g.strokeRect(4, 4, 56, 248);
+  g.fillStyle = hex;
+  g.shadowColor = hex;
+  g.shadowBlur = 10;
+  g.font = 'bold 40px sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const chars = [...word];
+  chars.forEach((ch, i) => g.fillText(ch, 32, 256 * ((i + 0.5) / chars.length)));
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 /** Cladding: base colour and how metallic. Mixed with every window palette, so no two districts match. */
 const CLADDING = [
@@ -221,6 +248,16 @@ export function buildBuildings(scene, def, tile) {
   const roofs = [];
   /** @type {THREE.BufferGeometry[][]} */
   const ads = ADS.map(() => []);
+  /** Vertical neon on tower corners: the clean downtown look. @type {THREE.BufferGeometry[][]} */
+  const edges = RIMS.map(() => []);
+  /** Hanging shop signs in the old blocks, one mesh per colour. @type {THREE.BufferGeometry[][]} */
+  const hanging = SIGN_COLORS.map(() => []);
+  /** Street clutter on the old blocks: AC units, fire escapes, pipes. @type {THREE.BufferGeometry[]} */
+  const clutter = [];
+  /** Cables with lanterns strung across alleys and streets. @type {number[]} */
+  const cables = [];
+  /** @type {THREE.BufferGeometry[]} */
+  const lanterns = [];
   /** @type {THREE.BufferGeometry[]} */
   const holo = [];
   /** @type {number[][]} */
@@ -272,6 +309,84 @@ export function buildBuildings(scene, def, tile) {
       // Rooftop clutter: tanks and vents.
       details.push(plainBox(x + w * 0.2, z - d * 0.2, 2, 2, top, 1.6));
       details.push(plainBox(x - w * 0.2, z + d * 0.15, 3, 1.4, top, 1));
+    }
+  };
+
+  /** Neon strips up the four corners of a tower. */
+  const cornerStrips = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ w, /** @type {number} */ d, /** @type {number} */ base, /** @type {number} */ h, /** @type {number} */ look) => {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) edges[look % RIMS.length].push(plainBox(x + sx * (w / 2 + 0.05), z + sz * (d / 2 + 0.05), 0.18, 0.18, base, h));
+  };
+
+  /**
+   * The old blocks get dense and lived-in: hanging neon signs, AC units, a fire escape,
+   * drainpipes, and a cable with lanterns strung to the building across the street.
+   */
+  const dressOldBlock = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ w, /** @type {number} */ d, /** @type {number} */ h, /** @type {number} */ seed) => {
+    // Each face: 0 +z, 1 -z, 2 +x, 3 -x. Things stick out of the wall by `out`.
+    for (let f = 0; f < 4; f++) {
+      const alongX = f < 2;
+      const len = alongX ? w : d;
+      const sgn = f % 2 === 0 ? 1 : -1;
+      /** Point on face f at offset t along it, height y, out units from the wall. */
+      const on = (/** @type {number} */ t, /** @type {number} */ out) =>
+        alongX ? [x + t, z + sgn * (d / 2 + out)] : [x + sgn * (w / 2 + out), z + t];
+      // AC units under windows.
+      const n = Math.floor(len / 5);
+      for (let i = 0; i < n; i++) {
+        for (let fl = 1; fl < h / 2.8; fl++) {
+          if (hash(seed + f * 7 + i, fl) > 0.3) continue;
+          const [px, pz] = on(-len / 2 + (i + 0.5) * (len / n), 0.35);
+          clutter.push(plainBox(px, pz, alongX ? 1 : 0.7, alongX ? 0.7 : 1, fl * 2.8 - 1.2, 0.6));
+        }
+      }
+      // Hanging signs at street level, up to three per face.
+      for (let k = 0; k < 3; k++) {
+        if (hash(seed + k * 101, 40 + f) > 0.55) continue;
+        const c = Math.floor(hash(seed + k * 101, 50 + f) * SIGN_COLORS.length);
+        const t = (hash(seed + k * 101, 60 + f) - 0.5) * len * 0.8;
+        const [px, pz] = on(t, 1.2);
+        const sh = Math.min(Math.max(2, h - 3.2), 3 + hash(seed + k * 101, 70 + f) * 3);
+        hanging[c].push(plainBox(px, pz, alongX ? 0.25 : 1.4, alongX ? 1.4 : 0.25, 2.8, sh));
+        const [bx, bz] = on(t, 0.6);
+        clutter.push(plainBox(bx, bz, alongX ? 0.1 : 1.2, alongX ? 1.2 : 0.1, 2.8 + sh - 0.3, 0.1));
+        // A lit awning over the shop door under it, now and then.
+        if (hash(seed + k, 75 + f) < 0.4) {
+          const [ax, az] = on(t, 0.9);
+          hanging[(c + 1) % SIGN_COLORS.length].push(plainBox(ax, az, alongX ? 3 : 1.8, alongX ? 1.8 : 3, 2.4, 0.12));
+        }
+      }
+      // Drainpipe down one corner.
+      if (hash(seed, 80 + f) < 0.5) {
+        const [px, pz] = on(len / 2 - 0.4, 0.2);
+        clutter.push(plainBox(px, pz, 0.25, 0.25, 0, h));
+      }
+    }
+    // Fire escape: landings and ladders up one face.
+    if (hash(seed, 90) < 0.7 && h > 8) {
+      const alongX = w >= d;
+      const fx = alongX ? x : x + w / 2 + 0.7;
+      const fz = alongX ? z + d / 2 + 0.7 : z;
+      for (let fl = 1; fl < h / 2.8; fl++) {
+        clutter.push(plainBox(fx, fz, alongX ? 4 : 1.2, alongX ? 1.2 : 4, fl * 2.8 - 0.1, 0.1));
+        clutter.push(plainBox(fx + (alongX ? (fl % 2 ? 1.5 : -1.5) : 0), fz + (alongX ? 0 : (fl % 2 ? 1.5 : -1.5)), 0.6, 0.6, fl * 2.8 - 2.8, 2.8));
+        clutter.push(plainBox(fx, fz + (alongX ? 0.55 : 0), alongX ? 4 : 0.05, alongX ? 0.05 : 4, fl * 2.8 + 0.8, 0.06));
+      }
+    }
+    // A cable with lanterns to the next building over the street, sagging a bit.
+    if (hash(seed, 95) < 0.6) {
+      const alongX = hash(seed, 96) < 0.5;
+      const sgn = hash(seed, 97) < 0.5 ? 1 : -1;
+      const y0 = Math.min(h - 0.5, 5 + hash(seed, 98) * 4);
+      const sx0 = alongX ? x + sgn * w / 2 : x, sz0 = alongX ? z : z + sgn * d / 2;
+      const span = 14;
+      const sx1 = alongX ? sx0 + sgn * span : sx0, sz1 = alongX ? sz0 : sz0 + sgn * span;
+      const segs = 8;
+      for (let i = 0; i < segs; i++) {
+        const a = i / segs, b = (i + 1) / segs;
+        const sag = (/** @type {number} */ t) => Math.sin(t * Math.PI) * 1.2;
+        cables.push(sx0 + (sx1 - sx0) * a, y0 - sag(a), sz0 + (sz1 - sz0) * a, sx0 + (sx1 - sx0) * b, y0 - sag(b), sz0 + (sz1 - sz0) * b);
+        if (i > 0) lanterns.push(new THREE.SphereGeometry(0.28, 6, 4).translate(sx0 + (sx1 - sx0) * a, y0 - sag(a) - 0.4, sz0 + (sz1 - sz0) * a));
+      }
     }
   };
 
@@ -351,6 +466,7 @@ export function buildBuildings(scene, def, tile) {
       const top = hash(seed, 3) > 0.5 ? h + 2.8 : h;
       topper(x, z, w * 0.7, d * 0.7, top, seed + 3);
       rimAt(x, z, w, d, h, Math.floor(hash(seed, 4) * RIMS.length));
+      dressOldBlock(x, z, w, d, h, seed);
       continue;
     }
 
@@ -359,6 +475,8 @@ export function buildBuildings(scene, def, tile) {
     const podium = 3 + hash(seed, 1) * 3;
     byLook[look].push(facadeBox(x, z, w, d, 0, podium, seed));
     rimAt(x, z, w, d, podium, look);
+    // Dense, Blade Runner streets downtown too: the podium gets the same clutter as the old blocks.
+    dressOldBlock(x, z, w, d, podium, seed);
     const shape = Math.floor(hash(seed, 9) * 6);
     const m = Math.min(w, d);
     const tl = Math.floor(hash(seed, 55) * TOWER_LOOKS);
@@ -428,6 +546,16 @@ export function buildBuildings(scene, def, tile) {
       const ti = Math.floor(hash(seed, 55 + i) * TOWER_LOOKS);
       byLook[ti].push(facadeBox(tx, tz, tw, td, podium, th, seed + i * 7));
       rimAt(tx, tz, tw, td, podium + th, ti);
+      if (hash(seed, 85 + i) < 0.3) cornerStrips(tx, tz, tw, td, podium, th, ti);
+      // Huge vertical sign bolted to the tower, high above the street.
+      if (hash(seed, 86 + i) < 0.6 && th > 20) {
+        const c = Math.floor(hash(seed, 87 + i) * SIGN_COLORS.length);
+        const side = hash(seed, 88 + i) < 0.5 ? 1 : -1;
+        const sh = Math.min(th - 6, 10 + hash(seed, 89 + i) * 12);
+        hanging[c].push(hash(seed, 84 + i) < 0.5
+          ? plainBox(tx + side * (tw / 2 + 1.2), tz, 0.4, 2.4, podium + 4, sh)
+          : plainBox(tx, tz + side * (td / 2 + 1.2), 2.4, 0.4, podium + 4, sh));
+      }
       let top = podium + th;
       if (hash(seed, 60 + i) > 0.6) {
         const sh = 6 + hash(seed, 70 + i) * 14;
@@ -454,6 +582,19 @@ export function buildBuildings(scene, def, tile) {
     if (!geos.length) return;
     scene.add(new THREE.Mesh(mergeGeometries(geos), new THREE.MeshBasicMaterial({ map: adTexture(ADS[i][0], ADS[i][1]), toneMapped: false, side: THREE.DoubleSide })));
   });
+  edges.forEach((geos, i) => {
+    if (geos.length) scene.add(new THREE.Mesh(mergeGeometries(geos), new THREE.MeshBasicMaterial({ color: RIMS[i], toneMapped: false })));
+  });
+  hanging.forEach((geos, i) => {
+    if (geos.length) scene.add(new THREE.Mesh(mergeGeometries(geos), new THREE.MeshBasicMaterial({ map: verticalSign(SIGN_WORDS[i], SIGN_COLORS[i]), toneMapped: false })));
+  });
+  if (clutter.length) scene.add(new THREE.Mesh(mergeGeometries(clutter), new THREE.MeshStandardMaterial({ color: 0x3a3c48, metalness: 0.5, roughness: 0.6 })));
+  if (cables.length) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(cables, 3));
+    scene.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x0a0a10 })));
+  }
+  if (lanterns.length) scene.add(new THREE.Mesh(mergeGeometries(lanterns), new THREE.MeshBasicMaterial({ color: 0xffa860, toneMapped: false })));
   rims.forEach((pts, i) => {
     if (!pts.length) return;
     const geo = new THREE.BufferGeometry();

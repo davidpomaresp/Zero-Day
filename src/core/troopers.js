@@ -1,0 +1,170 @@
+// @ts-check
+import { hasLineOfSight, isSolidAt } from './grid.js';
+
+/** @typedef {import('./grid.js').Grid} Grid */
+/** @typedef {import('./car.js').Car} Car */
+
+/**
+ * AXIOM robot police on foot. From two stars up they set up roadblocks ahead of you:
+ * a few troopers standing on the road, shooting energy bolts. Run them over and
+ * they fly like any robot, but that heats things up; one shot of yours drops them.
+ */
+export const TROOPER = Object.freeze({
+  max: [0, 0, 3, 5, 7, 9],     // on the street at once, by wanted level
+  squad: [0, 0, 2, 3, 3, 4],   // per roadblock
+  every: [0, 0, 9, 7, 6, 5],   // seconds between roadblocks
+  ahead: [9, 16],              // tiles of road between you and a new roadblock
+  range: 280,                  // px they can shoot from
+  aimTime: 0.6,                // they hold aim this long before the first shot
+  cooldown: [1.6, 1.3, 1.1],   // between shots, per trooper, by level 2..4+ (index clamps)
+  shotSpeed: 420,
+  shotLife: 0.9,
+  shotDamage: 5,
+  hitRadius: 14,
+  walkSpeed: 34,
+  downTime: 5,
+  despawn: 36,                 // tiles
+  heatRunOver: 6,
+  score: 150,
+});
+
+/**
+ * @typedef {{ id: string, x: number, y: number, z: number, vx: number, vy: number, vz: number, facing: number,
+ *   state: 'guard' | 'flung' | 'down', aim: number, cooldown: number, timer: number, spin: number }} Trooper
+ * @typedef {{ x: number, y: number, vx: number, vy: number, life: number }} Shot
+ */
+
+/** @param {string} id @param {number} x @param {number} y @param {number} facing @returns {Trooper} */
+export function createTrooper(id, x, y, facing) {
+  return { id, x, y, z: 0, vx: 0, vy: 0, vz: 0, facing, state: 'guard', aim: 0, cooldown: 0, timer: 0, spin: 0 };
+}
+
+/**
+ * Picks a road tile ahead of the car, along the way it's driving, for a roadblock.
+ * @param {{ dist: Int32Array | number[] }} field distance in tiles from the car
+ * @param {Grid} grid
+ * @param {Car} car
+ * @param {() => number} rnd
+ * @returns {{ x: number, y: number } | null} centre of the tile in px
+ */
+export function roadblockSpot(field, grid, car, rnd) {
+  const speed = Math.hypot(car.vx, car.vy);
+  const hx = speed > 30 ? car.vx / speed : Math.cos(car.angle);
+  const hy = speed > 30 ? car.vy / speed : Math.sin(car.angle);
+  /** @type {number[]} */
+  const options = [];
+  for (let i = 0; i < field.dist.length; i++) {
+    const d = field.dist[i];
+    if (d < TROOPER.ahead[0] || d > TROOPER.ahead[1]) continue;
+    const cx = i % grid.cols, cy = (i - cx) / grid.cols;
+    const x = (cx + 0.5) * grid.tile, y = (cy + 0.5) * grid.tile;
+    const dx = x - car.x, dy = y - car.y;
+    // Mostly in front: within about 35 degrees of where you're heading.
+    if ((dx * hx + dy * hy) / Math.hypot(dx, dy) > 0.82) options.push(i);
+  }
+  if (!options.length) return null;
+  const i = options[Math.floor(rnd() * options.length)];
+  const cx = i % grid.cols;
+  return { x: (cx + 0.5) * grid.tile, y: ((i - cx) / grid.cols + 0.5) * grid.tile };
+}
+
+/**
+ * One trooper's step. Guards turn to you, take aim and fire when they can see you.
+ * @param {Trooper} t mutated
+ * @param {Car} car
+ * @param {Grid} grid
+ * @param {boolean} hidden you're under a roof they can't see into (they still see you inside a tunnel if they're in it too)
+ * @param {number} level wanted level
+ * @param {Shot[]} shots mutated: new bolts are pushed here
+ * @param {number} dt
+ * @returns {'hit' | 'shot' | 'gone' | null}
+ */
+export function updateTrooper(t, car, grid, hidden, level, shots, dt) {
+  if (t.state === 'flung') {
+    t.x += t.vx * dt;
+    t.y += t.vy * dt;
+    t.z += t.vz * dt;
+    t.vz -= 900 * dt;
+    t.spin += 14 * dt;
+    if (t.z <= 0) {
+      t.z = 0;
+      if (Math.abs(t.vz) > 120) {
+        t.vz = -t.vz * 0.35;
+        t.vx *= 0.5;
+        t.vy *= 0.5;
+      } else {
+        t.state = 'down';
+        t.timer = TROOPER.downTime;
+      }
+    }
+    return null;
+  }
+  if (t.state === 'down') {
+    t.timer -= dt;
+    return t.timer > 0 ? null : 'gone';
+  }
+
+  const dx = car.x - t.x, dy = car.y - t.y;
+  const d = Math.hypot(dx, dy);
+  const speed = Math.hypot(car.vx, car.vy);
+  if (d < TROOPER.hitRadius + car.half && speed > 40) {
+    knock(t, car);
+    return 'hit';
+  }
+  t.facing = Math.atan2(dy, dx);
+  t.cooldown = Math.max(0, t.cooldown - dt);
+  const sees = !hidden && d < TROOPER.range && hasLineOfSight(grid, t, car);
+  if (!sees) {
+    t.aim = 0;
+    // Close in on foot, slowly, while you're out of sight but near.
+    if (d < TROOPER.range * 2 && d > 40) {
+      const nx = t.x + (dx / d) * TROOPER.walkSpeed * dt, ny = t.y + (dy / d) * TROOPER.walkSpeed * dt;
+      if (!isSolidAt(grid, nx, ny)) {
+        t.x = nx;
+        t.y = ny;
+      }
+    }
+    return null;
+  }
+  t.aim += dt;
+  if (t.aim < TROOPER.aimTime || t.cooldown > 0) return null;
+  // Lead the target a little: aim where the car will be when the bolt gets there.
+  const lead = (d / TROOPER.shotSpeed) * 0.7;
+  const ax = car.x + car.vx * lead - t.x, ay = car.y + car.vy * lead - t.y;
+  const al = Math.hypot(ax, ay) || 1;
+  shots.push({ x: t.x, y: t.y, vx: (ax / al) * TROOPER.shotSpeed, vy: (ay / al) * TROOPER.shotSpeed, life: TROOPER.shotLife });
+  t.cooldown = TROOPER.cooldown[Math.min(TROOPER.cooldown.length - 1, Math.max(0, level - 2))];
+  return 'shot';
+}
+
+/** Sends a trooper flying. @param {Trooper} t @param {{ x: number, y: number, vx: number, vy: number }} by */
+export function knock(t, by) {
+  const dx = t.x - by.x, dy = t.y - by.y;
+  const d = Math.hypot(dx, dy) || 1;
+  const speed = Math.hypot(by.vx, by.vy);
+  t.state = 'flung';
+  t.vx = by.vx * 0.9 + (dx / d) * 80;
+  t.vy = by.vy * 0.9 + (dy / d) * 80;
+  t.vz = 180 + speed * 0.9;
+}
+
+/**
+ * Moves enemy bolts. Returns how many hit the car this step.
+ * @param {Shot[]} shots mutated
+ * @param {Car} car
+ * @param {Grid} grid
+ * @param {number} dt
+ */
+export function updateShots(shots, car, grid, dt) {
+  let hits = 0;
+  for (let i = shots.length - 1; i >= 0; i--) {
+    const s = shots[i];
+    s.life -= dt;
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    const hit = Math.hypot(s.x - car.x, s.y - car.y) < TROOPER.hitRadius;
+    if (hit) hits++;
+    if (hit || s.life <= 0 || isSolidAt(grid, s.x, s.y)) shots.splice(i, 1);
+  }
+  return hits;
+}

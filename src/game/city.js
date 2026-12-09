@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { buildTunnels } from './tunnels.js';
 import { buildLandmarks } from './landmarks.js';
+import { buildPort } from './port.js';
+import { buildLife } from './life.js';
 import { S } from './space.js';
 import { C } from './palette.js';
 import { radialGlow, hash } from './textures.js';
@@ -75,6 +77,8 @@ export function buildCity(scene, def) {
   const { beacons } = buildBuildings(scene, def, tile);
   const shops = buildShops(scene, def.shops, tile);
   const landmarks = buildLandmarks(scene, def.landmarks, tile);
+  const port = buildPort(scene, def, tile);
+  const life = buildLife(scene, def, tile);
 
   // Red aviation beacons on the antennas.
   const beaconMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2040, toneMapped: false }), Math.max(1, beacons.length));
@@ -103,6 +107,8 @@ export function buildCity(scene, def) {
       beaconMesh.visible = Math.sin(now * 3) > -0.2;
       shops.update(now);
       landmarks.update(now);
+      port.update(now);
+      life.update(dt, now);
       water.update(now);
       traffic(dt);
     },
@@ -245,20 +251,21 @@ const DAY_TOWERS = new THREE.Color(0x8a90b0);
 
 /** Flying cars in lanes high above the streets: small lights that never stop. */
 function addAirTraffic(/** @type {THREE.Scene} */ scene, /** @type {number} */ W, /** @type {number} */ D) {
-  const n = 80;
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, 0.4, 0.7), new THREE.MeshBasicMaterial({ toneMapped: false }), n);
+  const n = 170;
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.55, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), n);
   const cars = Array.from({ length: n }, (_, i) => {
     const alongX = i % 2 === 0;
     return {
       alongX,
       lane: hash(i, 1) * (alongX ? D : W),
-      h: 28 + Math.floor(hash(i, 2) * 4) * 7,
+      // Low lanes just over the rooftops of the blocks, high lanes between the towers.
+      h: i % 3 === 0 ? 16 + Math.floor(hash(i, 2) * 3) * 4 : 30 + Math.floor(hash(i, 2) * 4) * 7,
       pos: hash(i, 3) * (alongX ? W : D),
       speed: (14 + hash(i, 4) * 18) * (hash(i, 5) > 0.5 ? 1 : -1),
     };
   });
   const col = new THREE.Color();
-  cars.forEach((c, i) => mesh.setColorAt(i, col.set(c.speed > 0 ? 0xffffff : 0xff2e60)));
+  cars.forEach((c, i) => mesh.setColorAt(i, col.set(c.speed > 0 ? (i % 5 === 0 ? 0x3ef0ff : 0xffffff) : i % 4 === 0 ? 0xffb547 : 0xff2e60)));
   scene.add(mesh);
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();

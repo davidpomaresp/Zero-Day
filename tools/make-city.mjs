@@ -2,9 +2,11 @@
 // node tools/make-city.mjs > src/data/zones/neon-delta.json
 //
 // Ground kinds (layer "ground"): the car drives on everything except buildings and water.
-const ROAD = 0, BUILDING = 1, SIDEWALK = 2, GRASS = 3, WATER = 4, YARD = 5, PLAZA = 6, HOUSE = 7, SHED = 8, MIDRISE = 9;
-const SOLID = new Set([BUILDING, WATER, HOUSE, SHED, MIDRISE]);
-const W = 128, H = 96, T = 32;
+const ROAD = 0, BUILDING = 1, SIDEWALK = 2, GRASS = 3, WATER = 4, YARD = 5, PLAZA = 6, HOUSE = 7, SHED = 8, MIDRISE = 9, CONTAINER = 10;
+const SOLID = new Set([BUILDING, WATER, HOUSE, SHED, MIDRISE, CONTAINER]);
+const W = 176, H = 96, T = 32;
+// The old city ends at x = 127; the port fills x 126..157 and the sea the rest.
+const CITY_W = 128, SEA_X = 158;
 const g = new Array(W * H).fill(ROAD);
 const set = (x0, y0, x1, y1, v) => {
   for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) g[y * W + x] = v;
@@ -22,7 +24,7 @@ set(0, 0, W - 1, H - 1, BUILDING);
 set(2, 2, W - 3, H - 3, ROAD);
 const avenuesX = [[44, 49], [84, 89]];
 const avenuesY = [[36, 41], [62, 67]];
-const colsD = [[8, 43], [50, 83], [90, W - 9]];
+const colsD = [[8, 43], [50, 83], [90, CITY_W - 9]];
 const rowsD = [[8, 35], [42, 61], [68, H - 9]];
 
 /** @type {{ x0: number, y0: number, x1: number, y1: number, style: string }[]} */
@@ -95,7 +97,7 @@ const bridge = { x0: C[0] + 2, y0: r3[0] + 8, x1: C[1] - 2, y1: r3[0] + 10 };
 
 // Wider throat where avenues meet the ring, so the map reads as open, not a box.
 for (const [x0, x1] of avenuesX) set(x0, 2, x1, H - 3, ROAD);
-for (const [y0, y1] of avenuesY) set(2, y0, W - 3, y1, ROAD);
+for (const [y0, y1] of avenuesY) set(2, y0, SEA_X - 1, y1, ROAD);
 
 // Shops on the ground floor of buildings that face a road. The side facing the
 // widest road wins, so restaurants line the avenues.
@@ -168,6 +170,33 @@ for (const m of landmarks) {
 }
 process.stderr.write(landmarks.map((m) => `${m.kind} ${m.l.x0},${m.l.y0}-${m.l.x1},${m.l.y1} ${m.side}`).join('\n') + '\n');
 
+// The port, east of the old ring road (now an avenue): warehouses at the north end,
+// a container yard with long rows you can weave through, a quay with cranes, piers and the sea.
+// Laid out by hand with fixed numbers, after everything else, so the old city stays exactly as it was.
+const P0 = CITY_W - 2, P1 = SEA_X - 1; // 126..157
+set(P0, 8, P0 + 23, 20, SHED);               // two big warehouses
+set(P0 + 2, 10, P0 + 10, 18, SHED);
+set(P0 + 11, 10, P0 + 11, 18, ROAD);
+set(P0, 8, P0 + 23, 9, SIDEWALK);
+// Container yard: rows two tiles deep and eight long, lanes three wide in between.
+for (const [y0, y1] of [[24, 33], [44, 59], [70, 87]]) {
+  for (let y = y0; y + 1 <= y1; y += 4) {
+    for (let x = P0 + 1; x + 7 <= P0 + 23; x += 11) {
+      // A gap here and there, so the yard has shortcuts.
+      if (((x * 7 + y * 3) % 5) === 0) continue;
+      set(x, y, x + 7, y + 1, CONTAINER);
+    }
+  }
+}
+set(P0 + 24, 2, P1, H - 3, PLAZA);           // the quay: open concrete where the cranes stand
+set(SEA_X, 0, W - 1, H - 1, WATER);          // the sea, to the edge of the map
+for (const y of [16, 46, 76]) set(SEA_X, y, SEA_X + 12, y + 2, PLAZA); // piers
+// Tidy the corners where the old outer wall met the new ground.
+set(P0, 0, SEA_X - 1, 1, BUILDING);
+set(P0, H - 2, SEA_X - 1, H - 1, BUILDING);
+const cranes = [12, 26, 40, 54, 68, 82].map((y) => ({ x: P0 + 28, y }));
+const ships = [{ x: SEA_X + 3, y: 22, len: 14 }, { x: SEA_X + 3, y: 52, len: 18 }, { x: SEA_X + 4, y: 82, len: 10 }];
+
 const walls = g.map((k) => (SOLID.has(k) ? 1 : 0));
 const ctr = (t) => t * T + T / 2;
 const poly = (pts) => pts.map(([x, y]) => ({ x: (x - pts[0][0]) * T, y: (y - pts[0][1]) * T }));
@@ -192,6 +221,8 @@ const map = {
   properties: [
     { name: 'title', type: 'string', value: 'Neon Delta' },
     { name: 'bridge', type: 'string', value: [bridge.x0, bridge.y0, bridge.x1, bridge.y1].join(',') },
+    { name: 'cranes', type: 'string', value: cranes.map((c) => `${c.x},${c.y}`).join(';') },
+    { name: 'ships', type: 'string', value: ships.map((c) => `${c.x},${c.y},${c.len}`).join(';') },
     { name: 'tunnels', type: 'string', value: tunnels.map((r) => [r.x0, r.y0, r.x1, r.y1].join(',')).join(';') },
   ],
   layers: [
@@ -218,5 +249,5 @@ let n = 0;
 const json = JSON.stringify(map, null, 1).replace(/"data": \[[\s\S]*?\]/g, () => '"data": ' + rows(n++ === 0 ? walls : g));
 process.stdout.write(json + '\n');
 process.stderr.write(shops.map((sh) => `${sh.kind} ${sh.l.x0},${sh.l.y0}-${sh.l.x1},${sh.l.y1} ${sh.side}`).join('\n') + '\n');
-const ch = ['.', '#', ':', '"', '~', ',', '+', 'h', 's', 'm'];
+const ch = ['.', '#', ':', '"', '~', ',', '+', 'h', 's', 'm', 'c'];
 for (let y = 0; y < H; y++) process.stderr.write(g.slice(y * W, y * W + W).map((v) => ch[v]).join('') + '\n');

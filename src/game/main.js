@@ -13,6 +13,7 @@ import { speedOf } from '../core/car.js';
 import { buildCity, createRain } from './city.js';
 import { createSky } from './sky.js';
 import { createKitsView } from './kitsView.js';
+import { createPoliceView } from './policeView.js';
 import { ROOF } from './tunnels.js';
 import { daylight, DAY } from '../core/daylight.js';
 import { neonEnvironment } from './textures.js';
@@ -77,6 +78,7 @@ const rain = createRain(scene);
 const actors = createActors(scene, run);
 const props = createPropsView(scene, run.props);
 const kits = createKitsView(scene, run.kits);
+const policeView = createPoliceView(scene);
 const sky = createSky(scene, { hemi, sun: moon, bloom, city });
 // ?hour=0.75 jumps the clock to that point of the day cycle (0 = midnight-ish, 0.75 = noon).
 const hourOffset = Number(new URLSearchParams(location.search).get('hour') ?? 0) * DAY.length;
@@ -145,6 +147,37 @@ function onEvent(e) {
     case 'walkerHit':
       actors.burst(c.x, c.y, 1, C.ghost, 14);
       audio.boing();
+      break;
+    case 'roadblock':
+      hud.toast('CONTROL POLICIAL<small>robots armados delante</small>', 1.6);
+      break;
+    case 'trooperShot':
+      audio.zap();
+      break;
+    case 'blasted':
+      chase.kick(0.25);
+      actors.burst(c.x, c.y, 1, 0xff3a6a, 10);
+      break;
+    case 'trooperHit':
+      actors.burst(c.x, c.y, 1.2, C.axiom, 16);
+      audio.boing();
+      break;
+    case 'trooperDown': {
+      const t = run.troopers.find((k) => k.id === e.by);
+      if (t) actors.burst(t.x, t.y, 1.2, C.axiom, 20);
+      break;
+    }
+    case 'heli':
+      if (e.what === 'arrived') hud.toast('HELICÓPTERO<small>escóndete en un túnel</small>', 2);
+      else if (e.what === 'down') {
+        hud.toast(`¡HELICÓPTERO ABATIDO!<small>+600</small>`, 2);
+        audio.boom();
+        chase.kick(0.6);
+      } else if (e.what === 'hit') actors.burst(run.heli.x, run.heli.y, 18, C.amber, 6);
+      else if (e.what === 'crashed') {
+        actors.burst(run.heli.x, run.heli.y, 1, C.amber, 120);
+        audio.boom();
+      }
       break;
     case 'repair':
       actors.burst(e.x, e.y, 1.5, 0x3dff9a, 30);
@@ -222,6 +255,7 @@ function tick(dt, now) {
   actors.sync(run, dt, now, droneBoost(run.wanted));
   props.sync(run.props);
   kits.sync(run.kits, now);
+  policeView.sync(run, dt, now);
   chase.update(run.car, dt);
   if (overview) {
     camera.position.set(...overview.from);
@@ -268,6 +302,8 @@ if (!capture) requestAnimationFrame(frame);
   view: capture
     ? (/** @type {[number, number, number] | null} */ from, /** @type {[number, number, number]} */ to) => (overview = from ? { from, to } : null)
     : undefined,
+  /** Sets the wanted meter (0-100), to record the later police waves. */
+  heat: capture ? (/** @type {number} */ v) => (run.wanted.value = v) : undefined,
   /** Moves the car, for recording shots of a given spot. */
   place: capture
     ? (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ angle) => Object.assign(run.car, { x, y, angle, vx: 0, vy: 0 })

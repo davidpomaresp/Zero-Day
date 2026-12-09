@@ -7,6 +7,8 @@ import { createAlert, raiseAlert, alertLevel, droneBoost } from './alert.js';
 import { distanceField, tileIndex } from './flow.js';
 import { createCop, copControls, updateCop, hitCop, COP } from './cop.js';
 import { isCovered } from './zone.js';
+import { createTrooper, updateTrooper, updateShots, roadblockSpot, knock, TROOPER } from './troopers.js';
+import { createHeli, updateHeli, hitHeli, HELI } from './heli.js';
 import { createKits, updateKits, KITS } from './pickups.js';
 import { createProps, smashProps, updateProps } from './props.js';
 import { createTrafficMap, createCiv, createWalker, updateCiv, updateWalker, wreckCiv, spawnTile, TRAFFIC } from './traffic.js';
@@ -57,7 +59,9 @@ export const ESCAPE = Object.freeze({
  *   spawnIn: number, pinned: number, calm: number, nextId: number, seed: number,
  *   field: import('./flow.js').Field, fieldTile: number, police: boolean,
  *   traffic: import('./traffic.js').TrafficMap | null, civs: import('./traffic.js').Civ[], walkers: import('./traffic.js').Walker[],
- *   props: import('./props.js').Props, covered: boolean, kits: import('./pickups.js').Kit[]
+ *   props: import('./props.js').Props, covered: boolean, kits: import('./pickups.js').Kit[],
+ *   troopers: import('./troopers.js').Trooper[], shots: import('./troopers.js').Shot[], blockIn: number,
+ *   heli: import('./heli.js').Heli
  * }} Escape
  *
  * @typedef {{ type: 'crash', speed: number } | { type: 'shot' } | { type: 'ram', speed: number, by: string }
@@ -66,7 +70,9 @@ export const ESCAPE = Object.freeze({
  *   | { type: 'level', level: number } | { type: 'busted' } | { type: 'destroyed' }
  *   | { type: 'crunch', speed: number, by: string } | { type: 'walkerHit' | 'dodged', by: string }
  *   | { type: 'smash', kind: string, x: number, y: number } | { type: 'tunnel', inside: boolean }
- *   | { type: 'repair', amount: number, x: number, y: number }} EscapeEvent
+ *   | { type: 'repair', amount: number, x: number, y: number }
+ *   | { type: 'roadblock', x: number, y: number } | { type: 'trooperShot' | 'trooperHit' | 'trooperDown', by: string }
+ *   | { type: 'blasted' } | { type: 'heli', what: 'arrived' | 'crashed' | 'lit' | 'lost' | 'hit' | 'down' }} EscapeEvent
  */
 
 /** Lane rules are worked out once per map. @type {WeakMap<ZoneDef, import('./traffic.js').TrafficMap>} */
@@ -94,6 +100,10 @@ export function createEscape(def, { seed = 1, police = true, traffic = true } = 
     wrecks: 0,
     covered: false,
     kits: createKits(def),
+    troopers: [],
+    shots: [],
+    blockIn: 4,
+    heli: createHeli(),
     spawnIn: 2,
     pinned: 0,
     calm: 0,
@@ -218,13 +228,32 @@ export function stepEscape(e, ctl, dt) {
 
   // Shooting: bolts hit cops and drones alike.
   if (!over && updateTrigger(e.weapon, e.car, Boolean(ctl.fire), dt)) events.push({ type: 'shot' });
-  /** @type {({ x: number, y: number, cop?: Cop, drone?: import('./drone.js').Drone })[]} */
+  // The helicopter flies over the street: any bolt that passes under it hits it.
+  if (e.heli.state === 'hunt') {
+    const h = e.heli;
+    e.weapon.bolts = e.weapon.bolts.filter((b) => {
+      if (Math.hypot(b.x - h.x, b.y - h.y) > HELI.hitRadius) return true;
+      events.push({ type: 'heli', what: 'hit' });
+      if (hitHeli(h)) {
+        events.push({ type: 'heli', what: 'down' });
+        e.score += HELI.score;
+        raiseAlert(e.wanted, HELI.heat);
+      }
+      return false;
+    });
+  }
+  /** @type {({ x: number, y: number, cop?: Cop, drone?: import('./drone.js').Drone, trooper?: import('./troopers.js').Trooper })[]} */
   const targets = [
+    ...e.troopers.filter((t) => t.state === 'guard').map((trooper) => ({ x: trooper.x, y: trooper.y, trooper })),
     ...e.cops.filter((c) => c.state === 'chase').map((cop) => ({ x: cop.car.x, y: cop.car.y, cop })),
     ...e.drones.filter((d) => d.state !== 'downed').map((drone) => ({ x: drone.x, y: drone.y, drone })),
   ];
   for (const t of updateBolts(e.weapon, grid, targets, () => true, dt)) {
-    if (t.cop) {
+    if (t.trooper) {
+      knock(t.trooper, { x: t.trooper.x - 1, y: t.trooper.y, vx: 120, vy: 0 });
+      events.push({ type: 'trooperDown', by: t.trooper.id });
+      e.score += TROOPER.score;
+    } else if (t.cop) {
       events.push({ type: 'hit', by: t.cop.id });
       if (hitCop(t.cop)) wreck(e, t.cop, events);
     } else if (t.drone) {
@@ -245,7 +274,7 @@ export function stepEscape(e, ctl, dt) {
   }
 
   const level = wantedLevel(e);
-  const topSpeed = CAR.maxSpeed * ESCAPE.copSpeed[level];
+  const topSpeed = CAR.maxSpeed * Math.min(1.05, ESCAPE.copSpeed[level] + (e.heli.lit ? HELI.copBoost : 0));
   e.cops = e.cops.filter((cop) => {
     const ctlCop = over ? { throttle: 0, steer: 0, handbrake: true } : copControls(cop, e.car, e.field, grid, topSpeed, dt);
     return !updateCop(cop, ctlCop, grid, dt);
@@ -296,6 +325,8 @@ export function stepEscape(e, ctl, dt) {
     }
   }
 
+  if (e.police) stepPoliceExtras(e, covered, level, over, events, dt);
+
   if (!over && e.police) {
     e.spawnIn -= dt;
     if (e.spawnIn <= 0 && activeCops(e) < ESCAPE.maxCops[level]) {
@@ -323,6 +354,67 @@ export function stepEscape(e, ctl, dt) {
   if (levelAfter !== levelBefore) events.push({ type: 'level', level: levelAfter });
   return events;
 }
+
+/**
+ * Troopers on foot, their shots, and the helicopter.
+ * @param {Escape} e @param {boolean} covered @param {number} level @param {boolean} over @param {EscapeEvent[]} events @param {number} dt
+ */
+function stepPoliceExtras(e, covered, level, over, events, dt) {
+  const { grid } = e.def;
+  // Roadblocks ahead of you, from two stars up.
+  if (!over && TROOPER.max[level] > 0) {
+    e.blockIn -= dt;
+    const standing = e.troopers.filter((t) => t.state === 'guard').length;
+    if (e.blockIn <= 0 && standing + TROOPER.squad[level] <= TROOPER.max[level]) {
+      const spot = roadblockSpot(e.field, grid, e.car, () => random(e));
+      if (spot) {
+        events.push({ type: 'roadblock', x: spot.x, y: spot.y });
+        const n = TROOPER.squad[level];
+        // Side by side across the road, facing you.
+        const a = Math.atan2(e.car.y - spot.y, e.car.x - spot.x);
+        const px = -Math.sin(a), py = Math.cos(a);
+        for (let i = 0; i < n; i++) {
+          const off = (i - (n - 1) / 2) * 22;
+          const x = spot.x + px * off, y = spot.y + py * off;
+          if (!isSolidAtGrid(grid, x, y)) e.troopers.push(createTrooper(`trooper${e.nextId++}`, x, y, a));
+        }
+      }
+      e.blockIn = TROOPER.every[level];
+    }
+  }
+  const far = TROOPER.despawn * grid.tile;
+  e.troopers = e.troopers.filter((t) => {
+    const hidden = covered && !isCovered(e.def, t.x, t.y);
+    const r = over ? null : updateTrooper(t, e.car, grid, hidden, level, e.shots, dt);
+    if (r === 'hit') {
+      events.push({ type: 'trooperHit', by: t.id });
+      raiseAlert(e.wanted, TROOPER.heatRunOver);
+      e.score += TROOPER.score;
+    }
+    if (r === 'shot') events.push({ type: 'trooperShot', by: t.id });
+    // Patrol cars knock their own troopers over too.
+    if (t.state === 'guard') for (const c of e.cops) if (Math.hypot(c.car.x - t.x, c.car.y - t.y) < TROOPER.hitRadius + c.car.half && Math.hypot(c.car.vx, c.car.vy) > 60) knock(t, c.car);
+    return r !== 'gone' && Math.hypot(t.x - e.car.x, t.y - e.car.y) < far;
+  });
+  const hits = updateShots(e.shots, e.car, grid, dt);
+  for (let i = 0; i < hits; i++) {
+    events.push({ type: 'blasted' });
+    damage(e, TROOPER.shotDamage, events);
+  }
+
+  // Helicopter: flies in from the edge of the map nearest to you.
+  const { cols, rows, tile } = grid;
+  const W = cols * tile, H = rows * tile;
+  const entry = { x: e.car.x < W / 2 ? -200 : W + 200, y: Math.min(H, Math.max(0, e.car.y)) };
+  const ev = updateHeli(e.heli, e.car, over ? 0 : level, covered, entry, dt);
+  if (ev) events.push({ type: 'heli', what: ev });
+  if (e.heli.lit && !over) raiseAlert(e.wanted, HELI.heatLit * dt);
+}
+
+const isSolidAtGrid = (/** @type {import('./grid.js').Grid} */ g, /** @type {number} */ x, /** @type {number} */ y) => {
+  const cx = Math.floor(x / g.tile), cy = Math.floor(y / g.tile);
+  return cx < 0 || cy < 0 || cx >= g.cols || cy >= g.rows || g.solid[cy * g.cols + cx] === 1;
+};
 
 /** @param {Escape} e @param {Cop} cop @param {EscapeEvent[]} events */
 function wreck(e, cop, events) {
