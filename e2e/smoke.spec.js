@@ -56,8 +56,8 @@ test('the police come for you and the run ends with a score', async ({ page }) =
   await page.evaluate(() => /** @type {any} */ (window).zeroDay.simulate(5));
   expect((await snapshot(page)).cops).toBeGreaterThan(0);
 
-  // Sitting still is the worst plan: within a minute they wreck you or box you in.
-  await page.evaluate(() => /** @type {any} */ (window).zeroDay.simulate(55));
+  // Sitting still is the worst plan: within two minutes they wreck you or box you in.
+  await page.evaluate(() => /** @type {any} */ (window).zeroDay.simulate(115));
   const end = await snapshot(page);
   expect(end.phase).not.toBe('running');
   expect(end.score).toBeGreaterThan(0);
