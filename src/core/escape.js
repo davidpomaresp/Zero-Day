@@ -402,10 +402,9 @@ function stepPoliceExtras(e, covered, level, over, events, dt) {
     damage(e, TROOPER.shotDamage, events);
   }
 
-  // Helicopter: flies in from the edge of the map nearest to you.
-  const { cols, rows, tile } = grid;
-  const W = cols * tile, H = rows * tile;
-  const entry = { x: e.car.x < W / 2 ? -200 : W + 200, y: Math.min(H, Math.max(0, e.car.y)) };
+  // Helicopter: comes in from behind you, close enough to be on your tail in a few seconds.
+  const back = Math.atan2(-e.car.vy || -Math.sin(e.car.angle), -e.car.vx || -Math.cos(e.car.angle));
+  const entry = { x: e.car.x + Math.cos(back) * 700, y: e.car.y + Math.sin(back) * 700 };
   const ev = updateHeli(e.heli, e.car, over ? 0 : level, covered, entry, dt);
   if (ev) events.push({ type: 'heli', what: ev });
   if (e.heli.lit && !over) raiseAlert(e.wanted, HELI.heatLit * dt);

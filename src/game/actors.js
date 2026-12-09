@@ -115,6 +115,8 @@ export function createCarMesh(police = false) {
   return car;
 }
 
+const UNDER_RED = new THREE.Color(C.axiom);
+
 const CIV_PAINTS = [0xe8e8f0, 0x2a2e44, 0xffb547, 0x3ef0ff, 0xff6aa8, 0x8affc1, 0xc8202a, 0x5a4aff, 0x101014, 0xf2e85a];
 
 /**
@@ -374,11 +376,13 @@ export function createActors(scene, run) {
         const k = cop.car;
         m.position.set(k.x * S, wrecked ? 0 : 0.15 + Math.sin(now * 3 + k.x) * 0.04, k.y * S);
         m.rotation.set(wrecked ? 0.25 : 0, yaw(k.angle), wrecked ? 0.12 : 0);
-        const flash = Math.sin(now * 14 + k.y) > 0;
+        // Light bar swaps colour under 2 times a second, and the glow under the car blends
+        // smoothly instead of strobing: nothing on screen flashes faster than 3 Hz.
+        const phase = Math.sin(now * 9 + k.y);
         const [red, blue] = m.userData.bar;
-        red.visible = !wrecked && flash;
-        blue.visible = !wrecked && !flash;
-        /** @type {THREE.MeshBasicMaterial} */ (m.userData.under.material).color.set(wrecked ? 0x000000 : flash ? C.axiom : C.siren);
+        red.visible = !wrecked && phase > 0;
+        blue.visible = !wrecked && phase <= 0;
+        /** @type {THREE.MeshBasicMaterial} */ (m.userData.under.material).color.set(wrecked ? 0x000000 : C.siren).lerp(UNDER_RED, wrecked ? 0 : (phase + 1) / 2);
         if (wrecked && Math.random() < 0.3) this.burst(k.x, k.y, 1.2, Math.random() < 0.3 ? C.amber : 0x444a66, 1);
       }
       for (const [id, m] of cops) {
@@ -425,7 +429,7 @@ export function createActors(scene, run) {
         m.group.rotation.set(down ? 0.6 : 0, yaw(d.facing), down ? 0.4 : 0);
         m.rotors.forEach((r) => (r.rotation.y += (down ? 0 : 40) * dt));
         const chase = d.state === 'chase';
-        const flash = Math.sin(now * 18) > 0;
+        const flash = Math.sin(now * 10) > 0;
         /** @type {THREE.MeshBasicMaterial} */ (m.eye.material).color.set(down ? 0x333344 : chase && flash ? C.siren : d.state === 'suspicious' ? C.amber : C.axiom);
         m.siren.intensity = chase ? 40 : 0;
         m.siren.color.set(flash ? C.axiom : C.siren);

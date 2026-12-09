@@ -124,7 +124,7 @@ export function buildLife(scene, def, tile) {
     koi.position.set(plaza.x + Math.cos(a) * 14, 24 + Math.sin(now * 0.8) * 2, plaza.z + Math.sin(a) * 14);
     koi.rotation.y = -a - Math.PI / 2;
     tail.rotation.y = Math.sin(now * 5) * 0.5;
-    holo.opacity = 0.45 + Math.sin(now * 13) * 0.05 + (Math.random() < 0.02 ? -0.3 : 0); // flicker
+    holo.opacity = 0.45 + Math.sin(now * 3) * 0.05; // a slow shimmer, never a flicker
   });
 
   // ── Hologram dancer on the club roof ─────────────────────────────────

@@ -89,3 +89,19 @@ describe('helicopter', () => {
     expect(crashed).toBe(true);
   });
 });
+
+describe('helicopter searchlight', () => {
+  it('comes and goes instead of staying on you all the time', () => {
+    const h = createHeli();
+    const car = createCar(1000, 1000);
+    updateHeli(h, car, HELI.level, false, { x: 900, y: 1000 }, 1 / 60);
+    let on = 0, off = 0;
+    for (let s = 0; s < 30; s += 1 / 60) {
+      updateHeli(h, car, HELI.level, false, { x: 0, y: 0 }, 1 / 60);
+      if (h.beam) on++;
+      else off++;
+    }
+    expect(on).toBeGreaterThan(0);
+    expect(off / (on + off)).toBeGreaterThan(0.3);
+  });
+});

@@ -92,14 +92,17 @@ export function createPoliceView(scene) {
   heli.group.visible = false;
   scene.add(heli.group);
   // Searchlight: a cone from the helicopter to the ground, and a bright disc where it lands.
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0xdff0ff, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xcfe0ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 1, 1, 20, 1, true).translate(0, -0.5, 0), beamMat);
   const disc = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0xeaf4ff, map: radialGlow(), transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }),
+    new THREE.MeshBasicMaterial({ color: 0xcfe0ff, map: radialGlow(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
   );
   beam.visible = disc.visible = false;
   scene.add(beam, disc);
+  const discMat = /** @type {THREE.MeshBasicMaterial} */ (disc.material);
+  // The light fades in and out over half a second: it never pops or strobes.
+  let fade = 0;
   const up = new THREE.Vector3(0, 1, 0);
   const dir = new THREE.Vector3();
 
@@ -147,28 +150,30 @@ export function createPoliceView(scene) {
       heli.group.visible = flying || h.state === 'down';
       if (heli.group.visible) {
         const y = Math.max(0.8, h.z * S * 0.18 + (h.state === 'hunt' ? 18 : 0));
-        heli.group.position.set(h.x * S, h.state === 'hunt' ? 26 + Math.sin(now) * 0.5 : y, h.y * S);
+        heli.group.position.set(h.x * S, h.state === 'hunt' ? 17 + Math.sin(now) * 0.5 : y, h.y * S);
         heli.group.rotation.set(h.state === 'down' ? 0.4 : 0.08, yaw(h.angle), h.state === 'down' ? 0.5 : 0);
         heli.rotor.rotation.y += (h.state === 'down' ? 0 : 30) * dt;
         heli.tailRotor.rotation.z += (h.state === 'down' ? 0 : 40) * dt;
-        const flash = Math.sin(now * 8) > 0;
+        const flash = Math.sin(now * 5) > 0;
         heli.red.visible = flash;
         heli.blue.visible = !flash;
       }
-      const on = h.state === 'hunt';
-      beam.visible = disc.visible = on;
-      if (on) {
+      const want = h.state === 'hunt' && h.beam ? 1 : 0;
+      fade += Math.sign(want - fade) * Math.min(Math.abs(want - fade), dt * 2);
+      beam.visible = disc.visible = fade > 0.01;
+      if (beam.visible) {
         const from = heli.group.position;
         const to = new THREE.Vector3(h.lightX * S, 0, h.lightY * S);
         dir.subVectors(from, to);
         const len = dir.length();
         beam.position.copy(from);
         beam.quaternion.setFromUnitVectors(up, dir.normalize());
-        beam.scale.set(8, len, 8);
+        beam.scale.set(3, len, 3);
         disc.position.set(to.x, 0.07, to.z);
-        const r = (64 * S) * 2.4;
+        const r = 40 * S * 2.2;
         disc.scale.set(r, 1, r);
-        beamMat.opacity = h.lit ? 0.2 : 0.1;
+        beamMat.opacity = 0.05 * fade;
+        discMat.opacity = 0.35 * fade;
       }
     },
   };
