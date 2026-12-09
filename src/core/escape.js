@@ -51,7 +51,7 @@ export const ESCAPE = Object.freeze({
 });
 
 /**
- * @typedef {'running' | 'busted' | 'destroyed'} EscapePhase
+ * @typedef {'running' | 'busted' | 'destroyed' | 'away'} EscapePhase  away = out on the highway
  * @typedef {{
  *   def: ZoneDef, car: Car, hp: number, cops: Cop[], drones: import('./drone.js').Drone[],
  *   weapon: import('./weapon.js').Weapon, wanted: import('./alert.js').Alert,
@@ -72,7 +72,7 @@ export const ESCAPE = Object.freeze({
  *   | { type: 'smash', kind: string, x: number, y: number } | { type: 'tunnel', inside: boolean }
  *   | { type: 'repair', amount: number, x: number, y: number }
  *   | { type: 'roadblock', x: number, y: number } | { type: 'trooperShot' | 'trooperHit' | 'trooperDown', by: string }
- *   | { type: 'blasted' } | { type: 'rider', kind: 'scooter' | 'bike' } | { type: 'heli', what: 'arrived' | 'crashed' | 'lit' | 'lost' | 'hit' | 'down' }} EscapeEvent
+ *   | { type: 'blasted' } | { type: 'exit' } | { type: 'rider', kind: 'scooter' | 'bike' } | { type: 'heli', what: 'arrived' | 'crashed' | 'lit' | 'lost' | 'hit' | 'down' }} EscapeEvent
  */
 
 /** Lane rules are worked out once per map. @type {WeakMap<ZoneDef, import('./traffic.js').TrafficMap>} */
@@ -335,6 +335,13 @@ export function stepEscape(e, ctl, dt) {
       if (cop) events.push({ type: 'spawned', by: cop.id });
       e.spawnIn = ESCAPE.spawnEvery[level];
     }
+  }
+
+  // Off the north edge through the highway mouth: the game takes you out of town.
+  const ex = e.def.exit;
+  if (ex && e.phase === 'running' && e.car.y < (ex.y0 + 1) * grid.tile && e.car.x > ex.x0 * grid.tile && e.car.x < (ex.x1 + 1) * grid.tile) {
+    e.phase = 'away';
+    events.push({ type: 'exit' });
   }
 
   if (e.phase === 'running') {

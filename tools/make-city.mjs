@@ -208,6 +208,7 @@ const obj = (id, name, type, x, y, extra = {}) => ({ id, name, type, x, y, width
 const tunnels = [
   { x0: avenuesX[0][0], y0: 18, x1: avenuesX[0][1], y1: 31 },
   { x0: 54, y0: avenuesY[0][0], x1: 78, y1: avenuesY[0][1] },
+  { x0: exit.x0, y0: 0, x1: exit.x1, y1: 5 },   // the mouth of the highway
 ];
 
 // Drones patrol the avenues and the ring, where their routes never cross a building.
