@@ -12,6 +12,7 @@ export function createHud() {
   const wanted = $('wanted');
   const chase = $('chase');
   const hp = $('hp');
+  const nitro = $('nitro');
   const banner = $('banner');
   const toast = $('toast');
   let toastFor = 0;
@@ -29,6 +30,10 @@ export function createHud() {
       chase.textContent = n ? `PATRULLAS ×${n}` : '';
       hp.style.width = `${(e.hp / ESCAPE.hp) * 100}%`;
       hp.classList.toggle('low', e.hp < 30);
+      const nit = e.nitro;
+      nitro.style.width = `${(nit.burn > 0 ? nit.burn / ESCAPE.nitro.burn : nit.charge) * 100}%`;
+      nitro.classList.toggle('ready', nit.charge >= 1 && nit.burn === 0);
+      nitro.classList.toggle('burn', nit.burn > 0);
       document.body.classList.toggle('hot', level >= 3);
       toastFor -= dt;
       toast.hidden = toastFor <= 0;

@@ -107,6 +107,13 @@ function onEvent(e) {
   const copById = (/** @type {string} */ id) => run.cops.find((k) => k.id === id)?.car;
   const droneById = (/** @type {string} */ id) => run.drones.find((d) => d.id === id);
   switch (e.type) {
+    case 'nitro':
+      if (e.on) {
+        audio.nitro();
+        chase.kick(0.35);
+        actors.burst(c.x - Math.cos(run.car.angle) * 18, c.y - Math.sin(run.car.angle) * 18, 0.4, C.amber, 24);
+      }
+      break;
     case 'crash':
       chase.kick(Math.min(0.8, e.speed / 300));
       actors.burst(c.x, c.y, 0.6, C.amber, Math.min(30, Math.round(e.speed / 10)));

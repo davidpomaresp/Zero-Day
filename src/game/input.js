@@ -22,6 +22,7 @@ export function createInput() {
       steer: (any('ArrowRight', 'KeyD') ? 1 : 0) - (any('ArrowLeft', 'KeyA') ? 1 : 0),
       handbrake: any('Space'),
       fire: any('KeyX', 'KeyJ'),
+      boost: any('ShiftLeft', 'ShiftRight', 'KeyN'),
     }),
     /** True once per key press. */
     took: (/** @type {string} */ code) => pressed.delete(code),

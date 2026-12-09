@@ -54,6 +54,30 @@ export function createAudio() {
   }
 
   return {
+    /** Nitro: a filtered noise whoosh that rises and fades over the burn. */
+    nitro() {
+      if (!ctx) return;
+      const len = 2.6;
+      const buf = ctx.createBuffer(1, ctx.sampleRate * len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.Q.value = 1.2;
+      const t = ctx.currentTime;
+      f.frequency.setValueAtTime(300, t);
+      f.frequency.exponentialRampToValueAtTime(2200, t + 0.5);
+      f.frequency.exponentialRampToValueAtTime(700, t + len);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.18, t + 0.12);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      src.connect(f).connect(g).connect(ctx.destination);
+      src.start();
+      blip(90, 0.4, 'sawtooth', 0.12);
+    },
     /** Rising three-note chime for a repair kit. */
     heal() {
       if (!ctx) return;

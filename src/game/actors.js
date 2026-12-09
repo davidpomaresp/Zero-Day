@@ -415,6 +415,11 @@ export function createActors(scene, run) {
         car.rotation.x = 0.3;
         if (Math.random() < 0.5) this.burst(c.x, c.y, 1.2, Math.random() < 0.3 ? C.amber : 0x444a66, 1);
       }
+      // Nitro: a jet of hot sparks out of the back while it burns.
+      if (z.nitro.burn > 0) {
+        const bx = c.x - Math.cos(c.angle) * 20, by = c.y - Math.sin(c.angle) * 20;
+        this.burst(bx, by, 0.5, Math.random() < 0.5 ? C.amber : 0xfff1c9, 3);
+      }
       car.updateMatrixWorld();
       trails.update(car, Math.hypot(c.vx, c.vy));
 

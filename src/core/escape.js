@@ -48,6 +48,7 @@ export const ESCAPE = Object.freeze({
   pinTime: 2.5,                 // slower than pinSpeed with 2 cops on you this long = busted
   pinSpeed: 80,                 // being shoved around between them doesn't count as escaping
   score: { perSecond: 10, drift: 30, wreck: 250, drone: 120 },
+  nitro: { burn: 2.5, recharge: 12 }, // seconds of boost, then seconds until it's ready again
 });
 
 /**
@@ -61,8 +62,9 @@ export const ESCAPE = Object.freeze({
  *   traffic: import('./traffic.js').TrafficMap | null, civs: import('./traffic.js').Civ[], walkers: import('./traffic.js').Walker[],
  *   props: import('./props.js').Props, covered: boolean, kits: import('./pickups.js').Kit[],
  *   troopers: import('./troopers.js').Trooper[], shots: import('./troopers.js').Shot[], blockIn: number, rideIn: number,
- *   heli: import('./heli.js').Heli
+ *   heli: import('./heli.js').Heli, nitro: { burn: number, charge: number }
  * }} Escape
+ * nitro.burn: seconds of boost left (0 = off); nitro.charge: 0..1, ready at 1
  *
  * @typedef {{ type: 'crash', speed: number } | { type: 'shot' } | { type: 'ram', speed: number, by: string }
  *   | { type: 'hit' | 'wrecked' | 'spawned' | 'takedown', by: string }
@@ -72,7 +74,8 @@ export const ESCAPE = Object.freeze({
  *   | { type: 'smash', kind: string, x: number, y: number } | { type: 'tunnel', inside: boolean }
  *   | { type: 'repair', amount: number, x: number, y: number }
  *   | { type: 'roadblock', x: number, y: number } | { type: 'trooperShot' | 'trooperHit' | 'trooperDown', by: string }
- *   | { type: 'blasted' } | { type: 'rider', kind: 'scooter' | 'bike' } | { type: 'heli', what: 'arrived' | 'crashed' | 'lit' | 'lost' | 'hit' | 'down' }} EscapeEvent
+ *   | { type: 'blasted' } | { type: 'rider', kind: 'scooter' | 'bike' } | { type: 'heli', what: 'arrived' | 'crashed' | 'lit' | 'lost' | 'hit' | 'down' }
+ *   | { type: 'nitro', on: boolean }} EscapeEvent
  */
 
 /** Lane rules are worked out once per map. @type {WeakMap<ZoneDef, import('./traffic.js').TrafficMap>} */
@@ -105,6 +108,7 @@ export function createEscape(def, { seed = 1, police = true, traffic = true } = 
     blockIn: 4,
     rideIn: 6,
     heli: createHeli(),
+    nitro: { burn: 0, charge: 1 },
     spawnIn: 2,
     pinned: 0,
     calm: 0,
@@ -223,7 +227,18 @@ export function stepEscape(e, ctl, dt) {
     if (e.police && !covered) raiseAlert(e.wanted, ESCAPE.heatPerSecond * dt);
   }
 
-  const impact = updateCar(e.car, you, grid, dt);
+  // Nitro: hold it to fire it when the gauge is full; it burns for a couple of seconds, then refills.
+  const n = e.nitro;
+  if (n.burn > 0) {
+    n.burn = Math.max(0, n.burn - dt);
+    if (n.burn === 0) events.push({ type: 'nitro', on: false });
+  } else if (n.charge < 1) n.charge = Math.min(1, n.charge + dt / ESCAPE.nitro.recharge);
+  else if (!over && ctl.boost) {
+    n.burn = ESCAPE.nitro.burn;
+    n.charge = 0;
+    events.push({ type: 'nitro', on: true });
+  }
+  const impact = updateCar(e.car, { ...you, boost: n.burn > 0, throttle: n.burn > 0 ? Math.max(you.throttle, 0.6) : you.throttle }, grid, dt);
   if (impact > 60) events.push({ type: 'crash', speed: impact });
   damage(e, (impact - ESCAPE.wallSafe) * ESCAPE.wallDamage, events);
 

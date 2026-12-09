@@ -15,6 +15,11 @@
       #hpbox { bottom: 22px; left: 50%; transform: translateX(-50%); width: min(320px, 60vw); text-align: center; }
       #hpbar { height: 8px; border: 1px solid #3ef0ff; margin-top: 4px; transform: skewX(-20deg); }
       #hp { height: 100%; background: #3ef0ff; box-shadow: 0 0 12px #3ef0ff; transition: width 0.15s; }
+      #nitrobar { height: 5px; border: 1px solid #ffb547; margin-top: 3px; transform: skewX(-20deg); }
+      #nitro { height: 100%; background: #ffb547; transition: width 0.1s; }
+      #nitro.ready { box-shadow: 0 0 12px #ffb547; }
+      #nitro.burn { background: #fff1c9; box-shadow: 0 0 16px #ffb547; }
+      #nitrolabel { margin-top: 6px; }
       #hp.low { background: #ff2e88; box-shadow: 0 0 12px #ff2e88; animation: blink 0.4s steps(2) infinite; }
       #toast { top: 24%; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: 700; letter-spacing: 3px; color: #ff2e88; text-align: center; }
       #toast small { display: block; font-size: 13px; color: #9fb4ff; letter-spacing: 2px; }
@@ -37,10 +42,10 @@
     <div id="game"></div>
     <div id="top" class="hud"><div class="label">PUNTOS</div><div id="score">0</div><small>RÉCORD <span id="best">0</span> · <span id="time">0:00</span></small></div>
     <div id="alertbox" class="hud"><div class="label">BUSCA Y CAPTURA</div><div id="wanted"></div><div id="chase"></div></div>
-    <div id="hpbox" class="hud"><div class="label">CHASIS</div><div id="hpbar"><div id="hp"></div></div></div>
+    <div id="hpbox" class="hud"><div class="label">CHASIS</div><div id="hpbar"><div id="hp"></div></div><div class="label" id="nitrolabel">NITRO</div><div id="nitrobar"><div id="nitro"></div></div></div>
     <div id="toast" class="hud" hidden></div>
     <div id="gauge" class="hud"><div id="speed">0</div><small>KM/H</small></div>
-    <div id="help" class="hud">↑↓←→ / WASD conducir · ESPACIO derrapar · X disparar · R reiniciar</div>
+    <div id="help" class="hud">↑↓←→ / WASD conducir · ESPACIO derrapar · X disparar · SHIFT nitro · R reiniciar</div>
     <div id="banner" class="hud" hidden></div>
     <script type="module" src="/src/game/main.js"></script>
   </body>

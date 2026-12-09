@@ -180,3 +180,30 @@ describe('tunnels', () => {
     expect(e.wanted.value).toBeLessThanOrEqual(heat);
   });
 });
+
+describe('nitro', () => {
+  it('burns for a couple of seconds past top speed, then has to recharge', () => {
+    const e = createEscape(city, { police: false, traffic: false });
+    const open = gridFrom(['.'.repeat(400)]);
+    e.def = { ...e.def, grid: { ...open, tile: 32 } };
+    Object.assign(e.car, { x: 40, y: 16, angle: 0 });
+    const go = { throttle: 1, steer: 0, handbrake: false };
+    let top = 0;
+    for (let t = 0; t < 4; t += dt) stepEscape(e, go, dt);
+    const cruising = Math.hypot(e.car.vx, e.car.vy);
+    /** @type {string[]} */
+    const types = [];
+    for (let t = 0; t < ESCAPE.nitro.burn; t += dt) {
+      types.push(...stepEscape(e, { ...go, boost: true }, dt).map((v) => v.type));
+      top = Math.max(top, Math.hypot(e.car.vx, e.car.vy));
+    }
+    expect(types.filter((t) => t === 'nitro')).toHaveLength(1);
+    expect(top).toBeGreaterThan(cruising * 1.2);
+    // Holding the key again right away does nothing: the gauge is empty.
+    for (let t = 0; t < 1; t += dt) stepEscape(e, { ...go, boost: true }, dt);
+    expect(e.nitro.burn).toBe(0);
+    expect(e.nitro.charge).toBeLessThan(1);
+    for (let t = 0; t < ESCAPE.nitro.recharge; t += dt) stepEscape(e, go, dt);
+    expect(e.nitro.charge).toBe(1);
+  });
+});

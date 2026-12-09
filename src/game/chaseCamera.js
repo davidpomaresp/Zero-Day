@@ -60,7 +60,7 @@ export function createChaseCamera(cam, grid, ceiling = () => Infinity) {
         shake = Math.max(0, shake - dt * 3);
       }
       cam.lookAt(look);
-      const fov = 62 + Math.min(18, speed * 0.06);
+      const fov = 62 + Math.min(26, speed * 0.06);
       if (Math.abs(cam.fov - fov) > 0.05) {
         cam.fov += (fov - cam.fov) * k;
         cam.updateProjectionMatrix();
