@@ -3,7 +3,9 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { loadZone } from '../src/core/zone.js';
 import { createEscape, stepEscape, wantedLevel } from '../src/core/escape.js';
-import { createTrooper, updateTrooper, updateShots, TROOPER } from '../src/core/troopers.js';
+import { createTrooper, updateTrooper, updateShots, TROOPER, RIDER } from '../src/core/troopers.js';
+import { distanceField } from '../src/core/flow.js';
+import { updateCar } from '../src/core/car.js';
 import { createHeli, updateHeli, hitHeli, HELI } from '../src/core/heli.js';
 import { createCar } from '../src/core/car.js';
 import { raiseAlert } from '../src/core/alert.js';
@@ -87,5 +89,65 @@ describe('helicopter', () => {
     let crashed = false;
     for (let s = 0; s < 5 && !crashed; s += dt) crashed = updateHeli(h, car, 4, false, { x: 0, y: 0 }, dt) === 'crashed';
     expect(crashed).toBe(true);
+  });
+});
+
+describe('helicopter searchlight', () => {
+  it('comes and goes instead of staying on you all the time', () => {
+    const h = createHeli();
+    const car = createCar(1000, 1000);
+    updateHeli(h, car, HELI.level, false, { x: 900, y: 1000 }, 1 / 60);
+    let on = 0, off = 0;
+    for (let s = 0; s < 30; s += 1 / 60) {
+      updateHeli(h, car, HELI.level, false, { x: 0, y: 0 }, 1 / 60);
+      if (h.beam) on++;
+      else off++;
+    }
+    expect(on).toBeGreaterThan(0);
+    expect(off / (on + off)).toBeGreaterThan(0.3);
+  });
+});
+
+describe('riders', () => {
+  const road = gridFrom(['..............................', '..............................', '..............................']);
+
+  it('a cyber-bike catches up with a car driving away and rides alongside', () => {
+    const t = createTrooper('t1', 16, 48, 0, 'bike');
+    const car = createCar(400, 48);
+    /** @type {import('../src/core/troopers.js').Shot[]} */
+    const shots = [];
+    let closest = Infinity;
+    for (let s = 0; s < 6; s += dt) {
+      car.vx = 160;
+      updateCar(car, { throttle: 0, steer: 0, handbrake: false }, road, dt);
+      car.vx = 160;
+      updateTrooper(t, car, road, false, 3, shots, dt, distanceField(road, car));
+      if (s > 3) closest = Math.min(closest, Math.hypot(car.x - t.x, car.y - t.y));
+    }
+    expect(closest).toBeLessThan(90);
+  });
+
+  it('scooters only tail you at one star, and shoot from two', () => {
+    for (const [level, shoots] of /** @type {[number, boolean][]} */ ([[1, false], [2, true]])) {
+      const t = createTrooper('t2', 16, 48, 0, 'scooter');
+      const car = createCar(120, 48);
+      /** @type {import('../src/core/troopers.js').Shot[]} */
+      const shots = [];
+      let fired = 0;
+      for (let s = 0; s < 4; s += dt) if (updateTrooper(t, car, road, false, level, shots, dt, distanceField(road, car)) === 'shot') fired++;
+      expect(fired > 0).toBe(shoots);
+    }
+  });
+
+  it('come in on the streets once you are wanted', () => {
+    const e = createEscape(city, { seed: 5 });
+    raiseAlert(e.wanted, 45);
+    let riders = 0;
+    for (let s = 0; s < 20; s += dt) {
+      stepEscape(e, { throttle: 0, steer: 0, handbrake: false }, dt);
+      riders = Math.max(riders, e.troopers.filter((t) => t.ride !== 'foot').length);
+    }
+    expect(riders).toBeGreaterThan(0);
+    expect(riders).toBeLessThanOrEqual(RIDER.max[5]);
   });
 });

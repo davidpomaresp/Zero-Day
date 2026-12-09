@@ -1,5 +1,6 @@
 // @ts-check
 import * as THREE from 'three';
+import { MURALS, muralTexture } from './murals.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GROUND } from '../core/zone.js';
 import { C } from './palette.js';
@@ -169,6 +170,10 @@ const MIDRISE = [
   { color: 0x44464e, metal: 0.1 },  // concrete
   { color: 0x2e3e5c, metal: 0.15 }, // painted blue
   { color: 0x5a4420, metal: 0.1 },  // ochre
+  { color: 0x1d5a58, metal: 0.1 },  // teal paint
+  { color: 0x7a3422, metal: 0.05 }, // terracotta
+  { color: 0x6a2a4e, metal: 0.1 },  // plum paint
+  { color: 0x2f5a34, metal: 0.1 },  // bottle green
 ];
 const HOUSES = [0x4a3a5a, 0x2e4a4a, 0x5a3a30, 0x3a3a50];
 
@@ -321,6 +326,8 @@ export function buildBuildings(scene, def, tile) {
    * The old blocks get dense and lived-in: hanging neon signs, AC units, a fire escape,
    * drainpipes, and a cable with lanterns strung to the building across the street.
    */
+  /** Painted murals on blank ground floors, one mesh per design. @type {THREE.BufferGeometry[][]} */
+  const murals = MURALS.map(() => []);
   const dressOldBlock = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ w, /** @type {number} */ d, /** @type {number} */ h, /** @type {number} */ seed) => {
     // Each face: 0 +z, 1 -z, 2 +x, 3 -x. Things stick out of the wall by `out`.
     for (let f = 0; f < 4; f++) {
@@ -354,6 +361,13 @@ export function buildBuildings(scene, def, tile) {
           const [ax, az] = on(t, 0.9);
           hanging[(c + 1) % SIGN_COLORS.length].push(plainBox(ax, az, alongX ? 3 : 1.8, alongX ? 1.8 : 3, 2.4, 0.12));
         }
+      }
+      // A mural across the ground floor on some faces: colour where there was a blank wall.
+      if (hash(seed, 110 + f) < 0.3 && len > 7) {
+        const mw = Math.min(len * 0.7, 12), mh = Math.min(h - 0.5, 5.5);
+        const [px, pz] = on((hash(seed, 115 + f) - 0.5) * (len - mw) * 0.8, 0.07);
+        const plane = new THREE.PlaneGeometry(mw, mh).rotateY([0, Math.PI, Math.PI / 2, -Math.PI / 2][f]).translate(px, mh / 2 + 0.2, pz);
+        murals[Math.floor(hash(seed, 120 + f) * MURALS.length)].push(plane);
       }
       // Drainpipe down one corner.
       if (hash(seed, 80 + f) < 0.5) {
@@ -587,6 +601,11 @@ export function buildBuildings(scene, def, tile) {
   });
   hanging.forEach((geos, i) => {
     if (geos.length) scene.add(new THREE.Mesh(mergeGeometries(geos), new THREE.MeshBasicMaterial({ map: verticalSign(SIGN_WORDS[i], SIGN_COLORS[i]), toneMapped: false })));
+  });
+  murals.forEach((geos, i) => {
+    if (!geos.length) return;
+    const tex = muralTexture(MURALS[i], i);
+    scene.add(new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.32 })));
   });
   if (clutter.length) scene.add(new THREE.Mesh(mergeGeometries(clutter), new THREE.MeshStandardMaterial({ color: 0x3a3c48, metalness: 0.5, roughness: 0.6 })));
   if (cables.length) {

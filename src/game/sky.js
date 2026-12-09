@@ -33,6 +33,10 @@ export function createSky(scene, { hemi, sun, bloom, city }) {
   let last = -1;
 
   return {
+    /** Forget the last look, so the next set() redoes everything (after the highway changed the bloom). */
+    reset() {
+      last = -1;
+    },
     /** @param {{ light: number, golden: number }} d */
     set(d) {
       // Nothing to redo through the long night.

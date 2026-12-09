@@ -11,8 +11,9 @@ import { castRay } from '../core/grid.js';
  * @param {THREE.PerspectiveCamera} cam
  * @param {import('../core/grid.js').Grid} grid
  * @param {(x: number, y: number) => number} [ceiling] highest the camera may go at a spot (core pixels), for tunnels
+ * @param {(x: number, y: number) => number} [floor] ground height under the car (world units), for roads that climb
  */
-export function createChaseCamera(cam, grid, ceiling = () => Infinity) {
+export function createChaseCamera(cam, grid, ceiling = () => Infinity, floor = () => 0) {
   const pos = new THREE.Vector3();
   const look = new THREE.Vector3();
   let shake = 0;
@@ -40,9 +41,10 @@ export function createChaseCamera(cam, grid, ceiling = () => Infinity) {
       const back = Math.max(14, Math.min(want, room)) * S;
       // When a wall forces the camera in, it climbs instead, so the car never fills the screen.
       const squeezed = Math.max(0, want - Math.max(14, room)) * S;
-      const target = new THREE.Vector3((car.x - bx * back / S) * S, 4.2 + speed * 0.004 + squeezed * 1.1, (car.y - by * back / S) * S);
+      const ground = floor(car.x, car.y);
+      const target = new THREE.Vector3((car.x - bx * back / S) * S, ground + 4.2 + speed * 0.004 + squeezed * 1.1, (car.y - by * back / S) * S);
       target.y = Math.min(target.y, ceiling(car.x, car.y), ceiling(target.x / S, target.z / S));
-      const aim = new THREE.Vector3((car.x + fx * 40) * S, 1.2, (car.y + fy * 40) * S);
+      const aim = new THREE.Vector3((car.x + fx * 40) * S, ground + 1.2, (car.y + fy * 40) * S);
       if (first) {
         pos.copy(target);
         look.copy(aim);

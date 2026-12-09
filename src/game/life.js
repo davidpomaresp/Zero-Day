@@ -23,7 +23,7 @@ export function buildLife(scene, def, tile) {
 
   // ── Elevated train ─────────────────────────────────────────────────────
   // A loop over the pavements around the cross of avenues, so its pillars never stand in the road.
-  const loop = [[43.5, 35.5], [90.5, 35.5], [90.5, 68.5], [43.5, 68.5]].map(([x, y]) => new THREE.Vector3(x * tile, 0, y * tile));
+  const loop = [[43.5, 35.5], [83.5, 35.5], [83.5, 68.5], [43.5, 68.5]].map(([x, y]) => new THREE.Vector3(x * tile, 0, y * tile));
   const H = 13;
   /** @type {THREE.BufferGeometry[]} */
   const concrete = [];
@@ -124,7 +124,7 @@ export function buildLife(scene, def, tile) {
     koi.position.set(plaza.x + Math.cos(a) * 14, 24 + Math.sin(now * 0.8) * 2, plaza.z + Math.sin(a) * 14);
     koi.rotation.y = -a - Math.PI / 2;
     tail.rotation.y = Math.sin(now * 5) * 0.5;
-    holo.opacity = 0.45 + Math.sin(now * 13) * 0.05 + (Math.random() < 0.02 ? -0.3 : 0); // flicker
+    holo.opacity = 0.45 + Math.sin(now * 3) * 0.05; // a slow shimmer, never a flicker
   });
 
   // ── Hologram dancer on the club roof ─────────────────────────────────

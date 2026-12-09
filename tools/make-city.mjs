@@ -4,9 +4,10 @@
 // Ground kinds (layer "ground"): the car drives on everything except buildings and water.
 const ROAD = 0, BUILDING = 1, SIDEWALK = 2, GRASS = 3, WATER = 4, YARD = 5, PLAZA = 6, HOUSE = 7, SHED = 8, MIDRISE = 9, CONTAINER = 10;
 const SOLID = new Set([BUILDING, WATER, HOUSE, SHED, MIDRISE, CONTAINER]);
-const W = 176, H = 96, T = 32;
-// The old city ends at x = 127; the port fills x 126..157 and the sea the rest.
-const CITY_W = 128, SEA_X = 158;
+const W = 140, H = 96, T = 32;
+// Four districts west of the port: downtown (north), the old quarter and the central plaza
+// (middle), the park and the lake (south). The port fills x 90..121 and the sea the rest.
+const CITY_W = 92, SEA_X = 122;
 const g = new Array(W * H).fill(ROAD);
 const set = (x0, y0, x1, y1, v) => {
   for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) g[y * W + x] = v;
@@ -20,11 +21,11 @@ const between = (a, b) => a + Math.floor(rnd() * (b - a + 1));
 
 // Outer wall of buildings; beyond it the renderer draws the far skyline.
 set(0, 0, W - 1, H - 1, BUILDING);
-// Ring road, 6 tiles wide, and two 6-tile avenues each way.
-set(2, 2, W - 3, H - 3, ROAD);
+// Ring road, 4 tiles wide (it used to be 6 and felt empty), and two 6-tile avenues each way.
+set(4, 4, W - 5, H - 5, ROAD);
 const avenuesX = [[44, 49], [84, 89]];
 const avenuesY = [[36, 41], [62, 67]];
-const colsD = [[8, 43], [50, 83], [90, CITY_W - 9]];
+const colsD = [[8, 43], [50, 83]];
 const rowsD = [[8, 35], [42, 61], [68, H - 9]];
 
 /** @type {{ x0: number, y0: number, x1: number, y1: number, style: string }[]} */
@@ -71,33 +72,30 @@ function split(x0, y0, x1, y1, maxLot, style, depth = 0) {
   }
 }
 
-const [A, B, C] = colsD;
+const [A, B] = colsD;
 const [r1, r2, r3] = rowsD;
-// Row 1: downtown towers (big lots), more downtown, industrial (huge sheds).
+// Row 1: downtown towers.
 split(A[0], r1[0], A[1], r1[1], 11, 'tower');
 split(B[0], r1[0], B[1], r1[1], 12, 'tower');
-split(C[0], r1[0], C[1], r1[1], 16, 'shed');
-// Row 2: housing blocks, central plaza, mixed.
+// Row 2: the old quarter (small blocks) and the central plaza.
 split(A[0], r2[0], A[1], r2[1], 12, 'block');
 set(B[0], r2[0], B[1], r2[1], PLAZA);
 set(B[0] + 13, r2[0] + 7, B[0] + 20, r2[0] + 12, BUILDING); // monument / station in the middle
 lot(B[0] + 1, r2[0] + 1, B[0] + 7, r2[0] + 6, 'tower');
 lot(B[1] - 7, r2[1] - 6, B[1] - 1, r2[1] - 1, 'tower');
-split(C[0], r2[0], C[1], r2[1], 12, 'block');
-// Row 3: houses with yards, the park, the lake.
-split(A[0], r3[0], A[1], r3[1], 8, 'house');
+// Row 3: the lake and the park, one green district along the south.
+set(A[0], r3[0], A[1], r3[1], GRASS);
+set(A[0] + 2, r3[0] + 2, A[1] - 2, r3[1] - 2, WATER);      // lake
+set(A[0], r3[0] + 8, A[1], r3[0] + 10, ROAD);              // bridge across it (road over water)
 set(B[0], r3[0], B[1], r3[1], GRASS);
 set(B[0], r3[0] + 8, B[1], r3[0] + 9, SIDEWALK);           // park paths
 set(B[0] + 16, r3[0], B[0] + 17, r3[1], SIDEWALK);
 set(B[0] + 22, r3[0] + 12, B[0] + 30, r3[1] - 2, WATER);   // pond
-set(C[0], r3[0], C[1], r3[1], GRASS);
-set(C[0] + 2, r3[0] + 2, C[1] - 2, r3[1] - 2, WATER);      // lake
-set(C[0], r3[0] + 8, C[1], r3[0] + 10, ROAD);              // bridge across it (road over water)
-const bridge = { x0: C[0] + 2, y0: r3[0] + 8, x1: C[1] - 2, y1: r3[0] + 10 };
+const bridge = { x0: A[0] + 2, y0: r3[0] + 8, x1: A[1] - 2, y1: r3[0] + 10 };
 
 // Wider throat where avenues meet the ring, so the map reads as open, not a box.
-for (const [x0, x1] of avenuesX) set(x0, 2, x1, H - 3, ROAD);
-for (const [y0, y1] of avenuesY) set(2, y0, SEA_X - 1, y1, ROAD);
+for (const [x0, x1] of avenuesX) set(x0, 4, x1, H - 5, ROAD);
+for (const [y0, y1] of avenuesY) set(4, y0, SEA_X - 1, y1, ROAD);
 
 // Shops on the ground floor of buildings that face a road. The side facing the
 // widest road wins, so restaurants line the avenues.
@@ -141,7 +139,7 @@ const take = (px, py) => {
 };
 const landmarkPlan = [
   ['hospital', 24, 50], ['police', 66, 20], ['hotel', 30, 14], ['cinema', 70, 30],
-  ['market', 110, 54], ['gym', 100, 48], ['temple', 30, 26], ['station', 112, 20],
+  ['market', 36, 58], ['gym', 12, 44], ['temple', 30, 26], ['station', 76, 10],
 ];
 const landmarks = landmarkPlan.map(([kind, px, py]) => ({ kind, l: take(px, py) })).filter((m) => m.l);
 for (const m of landmarks) {
@@ -188,14 +186,18 @@ for (const [y0, y1] of [[24, 33], [44, 59], [70, 87]]) {
     }
   }
 }
-set(P0 + 24, 2, P1, H - 3, PLAZA);           // the quay: open concrete where the cranes stand
+set(P0 + 24, 4, P1, H - 5, PLAZA);           // the quay: open concrete where the cranes stand
 set(SEA_X, 0, W - 1, H - 1, WATER);          // the sea, to the edge of the map
 for (const y of [16, 46, 76]) set(SEA_X, y, SEA_X + 12, y + 2, PLAZA); // piers
 // Tidy the corners where the old outer wall met the new ground.
-set(P0, 0, SEA_X - 1, 1, BUILDING);
-set(P0, H - 2, SEA_X - 1, H - 1, BUILDING);
+set(P0, 0, SEA_X - 1, 3, BUILDING);
+set(P0, H - 4, SEA_X - 1, H - 1, BUILDING);
 const cranes = [12, 26, 40, 54, 68, 82].map((y) => ({ x: P0 + 28, y }));
 const ships = [{ x: SEA_X + 3, y: 22, len: 14 }, { x: SEA_X + 3, y: 52, len: 18 }, { x: SEA_X + 4, y: 82, len: 10 }];
+
+// Highway exit: the east avenue runs on through the north wall, up a ramp and out of town.
+const exit = { x0: avenuesX[1][0], y0: 0, x1: avenuesX[1][1], y1: 3 };
+set(exit.x0, exit.y0, exit.x1, exit.y1, ROAD);
 
 const walls = g.map((k) => (SOLID.has(k) ? 1 : 0));
 const ctr = (t) => t * T + T / 2;
@@ -205,14 +207,15 @@ const obj = (id, name, type, x, y, extra = {}) => ({ id, name, type, x, y, width
 // under the industrial blocks. Drones lose you inside; police cars don't.
 const tunnels = [
   { x0: avenuesX[0][0], y0: 18, x1: avenuesX[0][1], y1: 31 },
-  { x0: 95, y0: avenuesY[0][0], x1: 117, y1: avenuesY[0][1] },
+  { x0: 54, y0: avenuesY[0][0], x1: 78, y1: avenuesY[0][1] },
+  { x0: exit.x0, y0: 0, x1: exit.x1, y1: 5 },   // the mouth of the highway
 ];
 
 // Drones patrol the avenues and the ring, where their routes never cross a building.
 const drones = [
-  [[46, 4], [46, 64], [86, 64], [86, 4]],
-  [[4, 38], [124, 38]],
-  [[4, 4], [4, 92], [124, 92], [124, 4]],
+  [[46, 5], [46, 64], [86, 64], [86, 5]],
+  [[5, 38], [86, 38]],
+  [[5, 5], [5, 90], [86, 90], [86, 5]],
   [[58, 44], [58, 90]],
 ];
 const map = {
@@ -223,13 +226,14 @@ const map = {
     { name: 'bridge', type: 'string', value: [bridge.x0, bridge.y0, bridge.x1, bridge.y1].join(',') },
     { name: 'cranes', type: 'string', value: cranes.map((c) => `${c.x},${c.y}`).join(';') },
     { name: 'ships', type: 'string', value: ships.map((c) => `${c.x},${c.y},${c.len}`).join(';') },
+    { name: 'exit', type: 'string', value: [exit.x0, exit.y0, exit.x1, exit.y1].join(',') },
     { name: 'tunnels', type: 'string', value: tunnels.map((r) => [r.x0, r.y0, r.x1, r.y1].join(',')).join(';') },
   ],
   layers: [
     { id: 1, name: 'walls', type: 'tilelayer', width: W, height: H, x: 0, y: 0, opacity: 1, visible: true, data: walls },
     { id: 2, name: 'ground', type: 'tilelayer', width: W, height: H, x: 0, y: 0, opacity: 1, visible: true, data: g },
     { id: 3, name: 'entities', type: 'objectgroup', draworder: 'topdown', x: 0, y: 0, opacity: 1, visible: true, objects: [
-      obj(1, 'garage', 'spawn', ctr(10), ctr(4), { point: true, properties: [{ name: 'angle', type: 'float', value: 0 }] }),
+      obj(1, 'garage', 'spawn', ctr(10), ctr(5), { point: true, properties: [{ name: 'angle', type: 'float', value: 0 }] }),
       obj(2, 'node', 'node', ctr(66), ctr(39), { point: true }),
       ...landmarks.map((m, i) => obj(60 + i, m.kind, 'landmark', m.l.x0 * T, m.l.y0 * T, {
         width: (m.l.x1 - m.l.x0 + 1) * T, height: (m.l.y1 - m.l.y0 + 1) * T,

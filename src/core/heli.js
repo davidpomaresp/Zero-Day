@@ -9,8 +9,10 @@
  */
 export const HELI = Object.freeze({
   level: 4,           // wanted level it shows up at
-  speed: 250,         // px/s: a little slower than your top speed, so you can outrun it for a while
-  lightRadius: 64,    // px on the ground
+  speed: 290,         // px/s: almost your top speed, so it really chases you
+  lightRadius: 40,    // px on the ground
+  lightOn: 5,         // the searchlight sweeps for this long...
+  lightOff: 4,        // ...then goes dark for this long while it repositions
   lightLag: 3,        // how quickly the light catches up (1/s)
   hp: 10,
   downTime: 25,       // seconds before a new one comes
@@ -24,12 +26,12 @@ export const HELI = Object.freeze({
 
 /**
  * @typedef {{ x: number, y: number, angle: number, lightX: number, lightY: number,
- *   hp: number, state: 'away' | 'hunt' | 'falling' | 'down', timer: number, lit: boolean, z: number }} Heli
+ *   hp: number, state: 'away' | 'hunt' | 'falling' | 'down', timer: number, lit: boolean, z: number, beam: boolean, beamFor: number }} Heli
  */
 
 /** @returns {Heli} */
 export function createHeli() {
-  return { x: 0, y: 0, angle: 0, lightX: 0, lightY: 0, hp: HELI.hp, state: 'away', timer: 0, lit: false, z: HELI.altitude };
+  return { x: 0, y: 0, angle: 0, lightX: 0, lightY: 0, hp: HELI.hp, state: 'away', timer: 0, lit: false, z: HELI.altitude, beam: false, beamFor: 2 };
 }
 
 /**
@@ -60,7 +62,7 @@ export function updateHeli(h, car, level, hidden, entry, dt) {
   }
   if (h.state === 'away') {
     if (level < HELI.level) return null;
-    Object.assign(h, { x: entry.x, y: entry.y, lightX: entry.x, lightY: entry.y, hp: HELI.hp, state: 'hunt', z: HELI.altitude, lit: false });
+    Object.assign(h, { x: entry.x, y: entry.y, lightX: entry.x, lightY: entry.y, hp: HELI.hp, state: 'hunt', z: HELI.altitude, lit: false, beam: false, beamFor: 2 });
     return 'arrived';
   }
   // Hunting: fly towards a point just ahead of the car.
@@ -72,6 +74,12 @@ export function updateHeli(h, car, level, hidden, entry, dt) {
     h.x += (dx / d) * step;
     h.y += (dy / d) * step;
     h.angle = Math.atan2(dy, dx);
+  }
+  // The searchlight comes and goes: on for a sweep, then dark for a while.
+  h.beamFor -= dt;
+  if (h.beamFor <= 0) {
+    h.beam = !h.beam;
+    h.beamFor = h.beam ? HELI.lightOn : HELI.lightOff;
   }
   // The light swings towards the car, but only within reach of the helicopter.
   const k = 1 - Math.exp(-HELI.lightLag * dt);
@@ -86,7 +94,7 @@ export function updateHeli(h, car, level, hidden, entry, dt) {
     h.lightX = h.x + (lx / ll) * reach;
     h.lightY = h.y + (ly / ll) * reach;
   }
-  const lit = !hidden && Math.hypot(car.x - h.lightX, car.y - h.lightY) < HELI.lightRadius;
+  const lit = h.beam && !hidden && Math.hypot(car.x - h.lightX, car.y - h.lightY) < HELI.lightRadius;
   const was = h.lit;
   h.lit = lit;
   if (lit && !was) return 'lit';

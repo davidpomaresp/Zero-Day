@@ -13,11 +13,11 @@ const rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2
 
 describe('lanes', () => {
   it('keeps right on a two-way road', () => {
-    // The top ring road is rows 2..7: rows 2-4 go west, 5-7 go east.
+    // The top ring road is rows 4..7: rows 4-5 go west, 6-7 go east.
     // Take a column where pavement runs under the ring, so it's a plain six-lane road there.
     const x = [...Array(m.cols).keys()].find((x) => x > 8 && city.ground[8 * m.cols + x] === GROUND.sidewalk && city.ground[8 * m.cols + x + 1] === GROUND.sidewalk) ?? -1;
     const at = (/** @type {number} */ y) => m.laneH[y * m.cols + x];
-    expect([2, 3, 4, 5, 6, 7].map(at)).toEqual([-1, -1, -1, 1, 1, 1]);
+    expect([4, 5, 6, 7].map(at)).toEqual([-1, -1, 1, 1]);
   });
 });
 
@@ -38,8 +38,8 @@ describe('civilian cars', () => {
   });
 
   it('brake for a car parked in their lane', () => {
-    const x = [...Array(m.cols).keys()].find((x) => x > 8 && m.laneH[5 * m.cols + x] === 1) ?? -1;
-    const i = 5 * m.cols + x; // eastbound lane of the top ring
+    const x = [...Array(m.cols).keys()].find((x) => x > 8 && m.laneH[6 * m.cols + x] === 1) ?? -1;
+    const i = 6 * m.cols + x; // eastbound lane of the top ring
     const v = /** @type {import('../src/core/traffic.js').Civ} */ (createCiv(m, i, 'c', rnd));
     expect(v.dir).toBe(0);
     const parked = createCar(v.car.x + 80, v.car.y);
