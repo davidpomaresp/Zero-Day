@@ -1,4 +1,5 @@
 // @ts-check
+import { createMusic } from './music.js';
 
 /**
  * Tiny synthesized sound: an engine hum whose pitch follows speed, a zap for shots
@@ -16,9 +17,14 @@ export function createAudio() {
   /** @type {GainNode | null} */
   let sirenGain = null;
 
+  /** @type {ReturnType<typeof createMusic> | null} */
+  let music = null;
+  let musicWanted = false;
   function start() {
     if (ctx) return;
     ctx = new AudioContext();
+    music = createMusic(ctx);
+    music.set(musicWanted);
     engine = ctx.createOscillator();
     engine.type = 'sawtooth';
     const filter = ctx.createBiquadFilter();
@@ -54,6 +60,11 @@ export function createAudio() {
   }
 
   return {
+    /** Highway music on or off (fades). @param {boolean} on */
+    music(on) {
+      musicWanted = on;
+      music?.set(on);
+    },
     /** Rising three-note chime for a repair kit. */
     heal() {
       if (!ctx) return;

@@ -138,7 +138,19 @@ export function heightAt(s) {
  */
 export function project(r, px, py, hint = -1) {
   const n = r.x.length;
-  const lo = hint < 0 ? 0 : Math.max(0, hint - 30), hi = hint < 0 ? n - 1 : Math.min(n - 1, hint + 30);
+  if (hint < 0) {
+    // No idea where: a coarse pass every 8 samples, then refine around the best one.
+    let bi = 0, bd = Infinity;
+    for (let i = 0; i < n; i += 8) {
+      const dd = (r.x[i] - px) ** 2 + (r.y[i] - py) ** 2;
+      if (dd < bd) {
+        bd = dd;
+        bi = i;
+      }
+    }
+    hint = bi;
+  }
+  const lo = Math.max(0, hint - 30), hi = Math.min(n - 1, hint + 30);
   let best = lo, bd = Infinity;
   for (let i = lo; i <= hi; i++) {
     const dd = (r.x[i] - px) ** 2 + (r.y[i] - py) ** 2;
