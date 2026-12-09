@@ -3,51 +3,10 @@ import * as THREE from 'three';
 import { S, yaw } from './space.js';
 import { C } from './palette.js';
 import { radialGlow } from './textures.js';
-import { bake } from './robots.js';
+import { createTrooperRig } from './troopers3d.js';
 
 /** @typedef {import('../core/escape.js').Escape} Escape */
 
-const lit = (/** @type {number} */ color) => new THREE.MeshStandardMaterial({ color });
-const glow = (/** @type {number} */ color) => new THREE.MeshBasicMaterial({ color });
-
-/**
- * AXIOM trooper: armoured, white and black, magenta visor, a rifle across the chest.
- * Taller than the civilian robots, so they read as a wall of police across the road.
- */
-function createTrooperMesh() {
-  const g = new THREE.Group();
-  const white = lit(0xe4e8f2), black = lit(0x14141c), visor = glow(C.axiom), blue = glow(C.siren);
-  /** @param {THREE.BufferGeometry} geo @param {THREE.Material} mat @param {number} x @param {number} y @param {number} z */
-  const add = (geo, mat, x, y, z) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    g.add(m);
-    return m;
-  };
-  for (const s of [-1, 1]) {
-    add(new THREE.BoxGeometry(0.22, 0.8, 0.22), black, 0, 0.4, s * 0.17);
-    add(new THREE.BoxGeometry(0.34, 0.14, 0.26), white, 0.06, 0.07, s * 0.17);
-    add(new THREE.BoxGeometry(0.24, 0.3, 0.24), white, 0.02, 0.62, s * 0.17); // knee pads
-  }
-  add(new THREE.BoxGeometry(0.42, 0.7, 0.62), white, 0, 1.2, 0);
-  add(new THREE.BoxGeometry(0.44, 0.12, 0.64), black, 0, 0.92, 0);
-  add(new THREE.BoxGeometry(0.05, 0.08, 0.5), visor, 0.22, 1.35, 0); // chest strip
-  for (const s of [-1, 1]) {
-    add(new THREE.BoxGeometry(0.3, 0.22, 0.26), white, 0, 1.52, s * 0.42); // shoulder
-    add(new THREE.BoxGeometry(0.06, 0.06, 0.06), s > 0 ? visor : blue, 0.05, 1.66, s * 0.42); // shoulder light
-    add(new THREE.BoxGeometry(0.16, 0.55, 0.16), black, 0.1, 1.2, s * 0.4);
-  }
-  // Rifle held forward.
-  add(new THREE.BoxGeometry(0.8, 0.1, 0.1), black, 0.45, 1.15, 0.12);
-  add(new THREE.BoxGeometry(0.06, 0.06, 0.06), visor, 0.86, 1.15, 0.12);
-  // Helmet with a wide visor.
-  add(new THREE.BoxGeometry(0.36, 0.34, 0.36), white, 0, 1.78, 0);
-  add(new THREE.BoxGeometry(0.06, 0.1, 0.34), visor, 0.19, 1.8, 0);
-  add(new THREE.BoxGeometry(0.03, 0.18, 0.03), black, -0.1, 2.02, 0.12);
-  const out = bake(g);
-  out.scale.setScalar(1.5);
-  return out;
-}
 
 /** Helicopter: a fat body, tail boom, two rotors and a searchlight under the nose. */
 function createHeliMesh() {
@@ -80,7 +39,7 @@ function createHeliMesh() {
  * @param {THREE.Scene} scene
  */
 export function createPoliceView(scene) {
-  /** @type {Map<string, THREE.Group>} */
+  /** @type {Map<string, ReturnType<typeof createTrooperRig>>} */
   const troopers = new Map();
 
   const shotMat = new THREE.MeshBasicMaterial({ color: 0xff3a6a, toneMapped: false });
@@ -114,21 +73,16 @@ export function createPoliceView(scene) {
         alive.add(t.id);
         let m = troopers.get(t.id);
         if (!m) {
-          m = createTrooperMesh();
-          scene.add(m);
+          m = createTrooperRig(Number(t.id.replace(/\D/g, '')) || 1, t.ride);
+          scene.add(m.group);
           troopers.set(t.id, m);
         }
-        m.position.set(t.x * S, t.z * S, t.y * S);
-        if (t.state === 'flung') m.rotation.set(t.spin, t.spin * 0.6, t.spin * 1.3);
-        else if (t.state === 'down') {
-          m.rotation.set(Math.PI / 2, yaw(t.facing), 0);
-          m.position.y = 0.3;
-        } else m.rotation.set(0, yaw(t.facing), 0);
+        m.update(t, z.car, dt, now);
       }
       for (const [id, m] of troopers) {
         if (alive.has(id)) continue;
-        scene.remove(m);
-        m.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+        scene.remove(m.group);
+        m.dispose();
         troopers.delete(id);
       }
 

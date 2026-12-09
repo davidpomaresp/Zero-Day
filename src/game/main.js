@@ -151,6 +151,9 @@ function onEvent(e) {
     case 'roadblock':
       hud.toast('CONTROL POLICIAL<small>robots armados delante</small>', 1.6);
       break;
+    case 'rider':
+      hud.toast(e.kind === 'bike' ? 'MOTOS AXIOM<small>te alcanzan por detrás</small>' : 'PATRULLA EN PATINETE<small>te siguen la pista</small>', 1.4);
+      break;
     case 'trooperShot':
       audio.zap();
       break;
