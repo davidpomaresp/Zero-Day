@@ -23,7 +23,7 @@ export function buildLife(scene, def, tile) {
 
   // ── Elevated train ─────────────────────────────────────────────────────
   // A loop over the pavements around the cross of avenues, so its pillars never stand in the road.
-  const loop = [[43.5, 35.5], [90.5, 35.5], [90.5, 68.5], [43.5, 68.5]].map(([x, y]) => new THREE.Vector3(x * tile, 0, y * tile));
+  const loop = [[43.5, 35.5], [83.5, 35.5], [83.5, 68.5], [43.5, 68.5]].map(([x, y]) => new THREE.Vector3(x * tile, 0, y * tile));
   const H = 13;
   /** @type {THREE.BufferGeometry[]} */
   const concrete = [];

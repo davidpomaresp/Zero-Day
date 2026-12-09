@@ -10,11 +10,11 @@ const city = loadZone(JSON.parse(readFileSync(new URL('../src/data/zones/neon-de
 describe('street furniture', () => {
   const props = createProps(city);
 
-  it('stands on pavement, never in the road', () => {
+  it('stands on pavement or grass, never in the road', () => {
     expect(props.list.length).toBeGreaterThan(300);
     for (const p of props.list) {
       const k = city.ground[Math.floor(p.y / 32) * city.grid.cols + Math.floor(p.x / 32)];
-      expect([GROUND.sidewalk, GROUND.plaza, GROUND.yard]).toContain(k);
+      expect([GROUND.sidewalk, GROUND.plaza, GROUND.yard, GROUND.grass]).toContain(k);
     }
   });
 

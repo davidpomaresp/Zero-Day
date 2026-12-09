@@ -67,6 +67,13 @@ export function createProps(def) {
         if (r < 0.03) add('bench', (x + 0.5) * tile, (y + 0.5) * tile, mix(y, x) > 0.5 ? 0 : Math.PI / 2);
         else if (r < 0.06) add('stall', (x + 0.5) * tile, (y + 0.5) * tile, Math.floor(mix(y, x * 9) * 4) * (Math.PI / 2), Math.floor(mix(x * 9, y) * 4));
         else if (r < 0.075) add('planter', (x + 0.5) * tile, (y + 0.5) * tile, 0, Math.floor(mix(y * 5, x) * 4));
+      } else if (k === GROUND.grass) {
+        // A railing round the lake and the pond, and the odd bench on the lawn.
+        for (const [dx, dy] of dirs) {
+          if (at(x + dx, y + dy) !== GROUND.water) continue;
+          add('fence', (x + 0.5 + dx * 0.45) * tile, (y + 0.5 + dy * 0.45) * tile, dx ? Math.PI / 2 : 0);
+        }
+        if (mix(x * 3, y * 5) < 0.02) add('bench', (x + 0.5) * tile, (y + 0.5) * tile, mix(y, x) > 0.5 ? 0 : Math.PI / 2);
       } else if (k === GROUND.yard) {
         // Low fence on every yard edge that faces the street side.
         for (const [dx, dy] of dirs) {
