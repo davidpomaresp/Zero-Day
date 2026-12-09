@@ -19,7 +19,7 @@ export const isBuilding = (/** @type {number} */ k) => BLOCKING.has(k) && k !== 
  * Shops are decoration: a lot (tile rect, inclusive, sidewalk included) and the side its door faces.
  * @typedef {{ x0: number, y0: number, x1: number, y1: number }} Rect
  * @typedef {{ kind: string, x0: number, y0: number, x1: number, y1: number, facing: 'north' | 'south' | 'east' | 'west' }} Shop
- * @typedef {{ title: string, grid: Grid, ground: Uint8Array, spawn: Vec & { angle: number }, node: Vec, drones: { id: string, path: Vec[], loop: boolean }[], shops: Shop[], landmarks: Shop[], cranes: Vec[], ships: (Vec & { len: number })[], tunnels: Rect[], cover: Uint8Array, exit: Rect | null }} ZoneDef
+ * @typedef {{ title: string, grid: Grid, ground: Uint8Array, spawn: Vec & { angle: number }, node: Vec, drones: { id: string, path: Vec[], loop: boolean }[], shops: Shop[], landmarks: Shop[], cranes: Vec[], ships: (Vec & { len: number })[], tunnels: Rect[], cover: Uint8Array }} ZoneDef
  */
 
 /**
@@ -121,11 +121,9 @@ export function loadZone(map) {
   const listProp = (/** @type {string} */ name) => String(map.properties?.find((p) => p.name === name)?.value ?? '').split(';').filter(Boolean).map((r) => r.split(',').map(Number));
   const cranes = listProp('cranes').map(([x, y]) => ({ x, y }));
   const ships = listProp('ships').map(([x, y, len]) => ({ x, y, len }));
-  // Way out of the zone (tile rect), if it has one: drive off the map through it.
-  const [exit = null] = listProp('exit').map(([x0, y0, x1, y1]) => ({ x0, y0, x1, y1 }));
   const title = String(map.properties?.find((p) => p.name === 'title')?.value ?? 'Zona');
   const angleDeg = Number(spawns[0].properties?.find((p) => p.name === 'angle')?.value ?? 0);
-  return { title, grid, ground, spawn: { x: spawns[0].x, y: spawns[0].y, angle: (angleDeg * Math.PI) / 180 }, node: { x: nodes[0].x, y: nodes[0].y }, drones, shops, landmarks, cranes, ships, tunnels, cover, exit };
+  return { title, grid, ground, spawn: { x: spawns[0].x, y: spawns[0].y, angle: (angleDeg * Math.PI) / 180 }, node: { x: nodes[0].x, y: nodes[0].y }, drones, shops, landmarks, cranes, ships, tunnels, cover };
 }
 
 /**
