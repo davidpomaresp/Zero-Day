@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { buildTunnels } from './tunnels.js';
 import { buildLandmarks } from './landmarks.js';
+import { buildPort } from './port.js';
 import { S } from './space.js';
 import { C } from './palette.js';
 import { radialGlow, hash } from './textures.js';
@@ -75,6 +76,7 @@ export function buildCity(scene, def) {
   const { beacons } = buildBuildings(scene, def, tile);
   const shops = buildShops(scene, def.shops, tile);
   const landmarks = buildLandmarks(scene, def.landmarks, tile);
+  const port = buildPort(scene, def, tile);
 
   // Red aviation beacons on the antennas.
   const beaconMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2040, toneMapped: false }), Math.max(1, beacons.length));
@@ -103,6 +105,7 @@ export function buildCity(scene, def) {
       beaconMesh.visible = Math.sin(now * 3) > -0.2;
       shops.update(now);
       landmarks.update(now);
+      port.update(now);
       water.update(now);
       traffic(dt);
     },

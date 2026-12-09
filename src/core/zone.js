@@ -9,8 +9,8 @@ import { createGrid, isSolidAt, hasLineOfSight } from './grid.js';
  * is for the renderer (and later for pedestrians, who stay on sidewalks).
  * "building" is a downtown tower; houses, sheds and mid-rise blocks look different.
  */
-export const GROUND = Object.freeze({ road: 0, building: 1, sidewalk: 2, grass: 3, water: 4, yard: 5, plaza: 6, house: 7, shed: 8, midrise: 9 });
-const BLOCKING = new Set(/** @type {number[]} */ ([GROUND.building, GROUND.water, GROUND.house, GROUND.shed, GROUND.midrise]));
+export const GROUND = Object.freeze({ road: 0, building: 1, sidewalk: 2, grass: 3, water: 4, yard: 5, plaza: 6, house: 7, shed: 8, midrise: 9, container: 10 });
+const BLOCKING = new Set(/** @type {number[]} */ ([GROUND.building, GROUND.water, GROUND.house, GROUND.shed, GROUND.midrise, GROUND.container]));
 export const isBuilding = (/** @type {number} */ k) => BLOCKING.has(k) && k !== GROUND.water;
 
 /**
@@ -19,7 +19,7 @@ export const isBuilding = (/** @type {number} */ k) => BLOCKING.has(k) && k !== 
  * Shops are decoration: a lot (tile rect, inclusive, sidewalk included) and the side its door faces.
  * @typedef {{ x0: number, y0: number, x1: number, y1: number }} Rect
  * @typedef {{ kind: string, x0: number, y0: number, x1: number, y1: number, facing: 'north' | 'south' | 'east' | 'west' }} Shop
- * @typedef {{ title: string, grid: Grid, ground: Uint8Array, spawn: Vec & { angle: number }, node: Vec, drones: { id: string, path: Vec[], loop: boolean }[], shops: Shop[], landmarks: Shop[], tunnels: Rect[], cover: Uint8Array }} ZoneDef
+ * @typedef {{ title: string, grid: Grid, ground: Uint8Array, spawn: Vec & { angle: number }, node: Vec, drones: { id: string, path: Vec[], loop: boolean }[], shops: Shop[], landmarks: Shop[], cranes: Vec[], ships: (Vec & { len: number })[], tunnels: Rect[], cover: Uint8Array }} ZoneDef
  */
 
 /**
@@ -117,9 +117,13 @@ export function loadZone(map) {
       }
     }
   }
+  // Port decoration, in tiles: crane positions on the quay and ships moored in the sea.
+  const listProp = (/** @type {string} */ name) => String(map.properties?.find((p) => p.name === name)?.value ?? '').split(';').filter(Boolean).map((r) => r.split(',').map(Number));
+  const cranes = listProp('cranes').map(([x, y]) => ({ x, y }));
+  const ships = listProp('ships').map(([x, y, len]) => ({ x, y, len }));
   const title = String(map.properties?.find((p) => p.name === 'title')?.value ?? 'Zona');
   const angleDeg = Number(spawns[0].properties?.find((p) => p.name === 'angle')?.value ?? 0);
-  return { title, grid, ground, spawn: { x: spawns[0].x, y: spawns[0].y, angle: (angleDeg * Math.PI) / 180 }, node: { x: nodes[0].x, y: nodes[0].y }, drones, shops, landmarks, tunnels, cover };
+  return { title, grid, ground, spawn: { x: spawns[0].x, y: spawns[0].y, angle: (angleDeg * Math.PI) / 180 }, node: { x: nodes[0].x, y: nodes[0].y }, drones, shops, landmarks, cranes, ships, tunnels, cover };
 }
 
 /**
