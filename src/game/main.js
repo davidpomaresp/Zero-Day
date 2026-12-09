@@ -27,7 +27,7 @@ import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
 import { C } from './palette.js';
 import zoneMap from '../data/zones/neon-delta.json';
-import { createHighway, stepHighway, along } from '../core/highway.js';
+import { createHighway, stepHighway, along, HIGHWAY } from '../core/highway.js';
 import { createHighwayView } from './highwayView.js';
 
 // Three.js only draws, plays sound and reads keys. Every rule lives in src/core.
@@ -365,6 +365,9 @@ function tickHighway(dt, now) {
   let ctl = input.controls();
   if (autopilot !== null) {
     // Capture only: a steady driver for recordings, looking a little up the road.
+    // Move to whichever lane has the most room ahead.
+    const room = (/** @type {number} */ d) => Math.min(500, ...t.traffic.filter((v) => Math.abs(v.d - d) < 20 && v.s > t.s - 10).map((v) => v.s - t.s));
+    if (room(autopilot) < 160) autopilot = HIGHWAY.lanes.reduce((a, b) => (room(b) > room(a) + 20 ? b : a), autopilot);
     const p = along(t.road, t.s + 90, autopilot);
     let a = Math.atan2(p.y - t.car.y, p.x - t.car.x) - t.car.angle;
     a = Math.atan2(Math.sin(a), Math.cos(a));

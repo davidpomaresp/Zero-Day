@@ -104,7 +104,7 @@ export function ground(px, py, river) {
   // Flatten the road corridor (both carriageways and the shoulders), but not under the bridge.
   const inside = d > 0 ? d - 66 : -176 - d;
   const bridge = smooth(BRIDGE.s0 - 20, BRIDGE.s0 + 30, s) * (1 - smooth(BRIDGE.s1 - 30, BRIDGE.s1 + 20, s));
-  const flat = (1 - smooth(0, 70, inside)) * (1 - bridge);
+  const flat = (1 - smooth(0, 150, inside)) * (1 - bridge);
   const h = nat + (roadH - 0.45 - nat) * flat;
   return { h, kind, s, d, flat, cut };
 }
@@ -322,7 +322,7 @@ export function createHighwayView(renderer) {
   const flats = new Float32Array(cols * rows);
   const pos = new Float32Array(cols * rows * 3);
   const col = new Float32Array(cols * rows * 3);
-  const grass = new THREE.Color(0x4d6b33), moss = new THREE.Color(0x35502a), floor = new THREE.Color(0x2b3a22),
+  const grass = new THREE.Color(0x3f6a2a), moss = new THREE.Color(0x2c4f22), floor = new THREE.Color(0x22361c),
     stone = new THREE.Color(0x5f6361), gravel = new THREE.Color(0x7d7a70), bed = new THREE.Color(0x3c4a40), shoulder = new THREE.Color(0x6b6a62);
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
@@ -546,6 +546,7 @@ export function createHighwayView(renderer) {
       maple: { geo: mapleGeometry(1), list: [] },
       fern: { geo: fernGeometry(), list: [] },
       rock: { geo: rockGeometry(1), list: [] },
+      bush: { geo: mapleGeometry(7), list: [] },
     };
     const spacing = 44; // px between candidate spots
     for (let y = oy; y < oy + rows * cell; y += spacing) {
@@ -568,7 +569,7 @@ export function createHighwayView(renderer) {
         if (r > 0.35 + dense * 0.9) continue;
         // Steep cliff faces stay bare rock.
         const slope = Math.abs(heightOf(jx + 20, jy) - heightOf(jx - 20, jy)) + Math.abs(heightOf(jx, jy + 20) - heightOf(jx, jy - 20));
-        if (slope > 7) continue;
+        if (slope > 11) continue;
         const kind = rd < 30 && r < 0.5 ? 'maple' : hash2(jx, jy * 3) < 0.18 ? 'cedar' : ['fir1', 'fir2', 'fir3'][Math.floor(hash2(jx * 5, jy) * 3)];
         const size = kind === 'maple' ? 10 + r * 8 : (20 + hash2(jy, jx * 9) * 22) * (0.8 + Math.min(far, 120) / 300);
         // No branch may hang over the road: the canopy's radius counts, not just the trunk.
@@ -588,6 +589,15 @@ export function createHighwayView(renderer) {
         const r = hash2(s, d);
         if (r < 0.75) kinds.fern.list.push([p.x * S, heightOf(p.x, p.y), p.y * S, 1.2 + r * 1.2, r * 7]);
         else if (r > 0.93) kinds.rock.list.push([p.x * S, heightOf(p.x, p.y) - 0.3, p.y * S, 1 + r * 2, r * 9]);
+        // Young firs and salal on the bank between the rail and the big trees.
+        for (let k = 0; k < 3; k++) {
+          const dd = d + Math.sign(d) * (10 + hash2(s, d + k) * 70);
+          const q = along(R, s + (hash2(s, k) - 0.5) * 16, dd);
+          const kr = hash2(dd, s + k);
+          if (kr < 0.35) kinds.bush.list.push([q.x * S, heightOf(q.x, q.y), q.y * S, 2 + kr * 4, kr * 9]);
+          else if (kr < 0.55) kinds.fir2.list.push([q.x * S, heightOf(q.x, q.y) - 0.2, q.y * S, 5 + kr * 8, kr * 9]);
+          else if (kr < 0.8) kinds.fern.list.push([q.x * S, heightOf(q.x, q.y), q.y * S, 1 + kr * 1.4, kr * 7]);
+        }
         // A first row of trees close to the road, so it feels like driving through the forest.
         if (hash2(d, s) < 0.45 && !(s > CUT.s0 && s < CUT.s1) && !(d > 0 && s > GORGE.s0 - 100 && s < GORGE.s1 + 100)) {
           const size = 18 + hash2(s, 4) * 20;
@@ -606,7 +616,7 @@ export function createHighwayView(renderer) {
       k.list.forEach(([x, y, z, size, rot], i) => {
         q.setFromAxisAngle(v.set(0, 1, 0), rot);
         const lean = name.startsWith('fir') ? 1 : 1;
-        m.compose(v.set(x, y, z), q, sc.set(size * (name === 'maple' ? 1.3 : 0.9) * lean, size, size * (name === 'maple' ? 1.3 : 0.9)));
+        m.compose(v.set(x, y, z), q, name === 'bush' ? sc.set(size * 1.6, size * 0.7, size * 1.6) : sc.set(size * (name === 'maple' ? 1.3 : 0.9) * lean, size, size * (name === 'maple' ? 1.3 : 0.9)));
         inst.setMatrixAt(i, m);
         const h = hash2(i, name.length);
         tint.setRGB(0.82 + h * 0.3, 0.85 + h * 0.25, 0.8 + h * 0.22);

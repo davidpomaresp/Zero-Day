@@ -51,7 +51,7 @@ export const HEIGHTS = Object.freeze([[0, 0], [900, 2], [2600, -1], [4300, -4], 
 
 /**
  * @typedef {{ x: Float64Array, y: Float64Array, tx: Float64Array, ty: Float64Array, s: Float64Array, length: number, step: number, start: number, end: number }} Road
- * @typedef {{ id: string, kind: 'car' | 'van' | 'truck', s: number, d: number, from: number, to: number, t: number, speed: number, want: number, len: number, blink: number }} Traffic
+ * @typedef {{ id: string, kind: 'car' | 'van' | 'truck', s: number, d: number, from: number, to: number, t: number, speed: number, want: number, len: number, blink: number, hit: number }} Traffic
  * @typedef {{ id: string, kind: 'car' | 'bike', s: number, d: number, speed: number, hp: number, state: 'chase' | 'wrecked' | 'lost', side: number, cooldown: number, x: number, y: number, angle: number }} Patrol
  * @typedef {{ x: number, y: number, vx: number, vy: number, life: number }} Shot
  * @typedef {{ type: 'crash' | 'bump' | 'ram', speed: number } | { type: 'shot' } | { type: 'hit' | 'wrecked' | 'lost' | 'trooperShot', by: string }
@@ -221,7 +221,7 @@ export function createHighway(from = {}) {
     const roll = random(h);
     const kind = roll < 0.2 ? 'truck' : roll < 0.4 ? 'van' : 'car';
     const speed = HIGHWAY.trafficSpeed[0] + random(h) * (HIGHWAY.trafficSpeed[1] - HIGHWAY.trafficSpeed[0]) * (kind === 'truck' ? 0.6 : 1);
-    h.traffic.push({ id: `t${h.nextId++}`, kind, s, d: lane, from: lane, to: lane, t: 1, speed, want: speed, len: kind === 'truck' ? 44 : kind === 'van' ? 30 : 24, blink: 0 });
+    h.traffic.push({ id: `t${h.nextId++}`, kind, s, d: lane, from: lane, to: lane, t: 1, speed, want: speed, len: kind === 'truck' ? 44 : kind === 'van' ? 30 : 24, blink: 0, hit: 0 });
   }
   // The patrols that followed you out of town.
   const level = alertLevel(h.wanted);
@@ -397,20 +397,24 @@ function stepTraffic(h, mySpeed, events, dt) {
       v.d = v.from + (v.to - v.from) * u;
     }
     // Contact with you.
+    v.hit = Math.max(0, v.hit - dt);
     const ds = h.s - v.s, dd = h.d - v.d;
-    if (Math.abs(ds) < (v.len + 22) / 2 && Math.abs(dd) < 20) {
+    const reach = (v.len + 22) / 2;
+    if (Math.abs(ds) < reach && Math.abs(dd) < 20) {
       const rel = ds < 0 ? mySpeed - v.speed : v.speed - mySpeed;
       const r = h.road;
       const p = project(r, h.car.x, h.car.y, h.hint);
       const tx = r.tx[p.i], ty = r.ty[p.i];
-      if (Math.abs(ds) > (v.len + 22) / 2 - 8) {
-        // Nose to tail: you drop to their speed (or they shove you on).
+      if (Math.abs(ds) > reach - 10) {
+        // Nose to tail: you drop to their speed (or they shove you on), and you're put back
+        // just outside them, so one knock is one knock.
         const want = ds < 0 ? Math.min(mySpeed, v.speed - 25) : Math.max(mySpeed, v.speed + 20);
         h.car.vx += tx * (want - mySpeed);
         h.car.vy += ty * (want - mySpeed);
-        if (ds < 0) v.speed = Math.min(v.want + 40, v.speed + rel * 0.3);
-        h.car.x += tx * (ds < 0 ? -3 : 3);
-        h.car.y += ty * (ds < 0 ? -3 : 3);
+        if (ds < 0 && v.hit <= 0) v.speed = Math.min(v.want + 40, v.speed + rel * 0.3);
+        const out = (reach - Math.abs(ds) + 1) * Math.sign(ds || -1);
+        h.car.x += tx * out;
+        h.car.y += ty * out;
       } else {
         // Side swipe: knocked back out of their lane.
         const side = Math.sign(dd) || 1;
@@ -420,9 +424,10 @@ function stepTraffic(h, mySpeed, events, dt) {
         h.car.vx += -ty * (side * 60 - lat);
         h.car.vy += tx * (side * 60 - lat);
       }
-      if (Math.abs(rel) > 25) {
+      if (Math.abs(rel) > 25 && v.hit <= 0) {
         events.push({ type: 'bump', speed: Math.abs(rel) });
         damage(h, Math.abs(rel) * HIGHWAY.bumpDamage, events);
+        v.hit = 0.6;
       }
     }
   }
