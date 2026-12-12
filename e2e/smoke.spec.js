@@ -71,3 +71,22 @@ test('the police come for you and the run ends with a score', async ({ page }) =
   await expect(page.locator('#banner')).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+
+  test('shows touch buttons, and holding gas drives the car', async ({ page }) => {
+    const errors = await boot(page, '/?capture&solo');
+    await expect(page.locator('#pad .gas')).toBeVisible();
+    await expect(page.locator('#help')).toBeHidden();
+    const start = (await snapshot(page)).car;
+    const gas = /** @type {{ x: number, y: number, width: number, height: number }} */ (await page.locator('#pad .gas').boundingBox());
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: gas.x + gas.width / 2, y: gas.y + gas.height / 2, id: 1 }] });
+    await page.evaluate(() => /** @type {any} */ (window).zeroDay.simulate(1.5));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const end = (await snapshot(page)).car;
+    expect(Math.hypot(end.x - start.x, end.y - start.y)).toBeGreaterThan(100);
+    expect(errors).toEqual([]);
+  });
+});

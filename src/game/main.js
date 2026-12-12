@@ -23,7 +23,7 @@ import { LensShader } from './lens.js';
 import { createActors } from './actors.js';
 import { createPropsView } from './propsView.js';
 import { createChaseCamera } from './chaseCamera.js';
-import { createInput } from './input.js';
+import { createInput, isTouch } from './input.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
 import { C } from './palette.js';
@@ -47,7 +47,8 @@ try {
 }
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+// Phones have tiny, dense screens and weak GPUs: 1.5x is plenty sharp.
+renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch() ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.2;
@@ -252,7 +253,7 @@ function endRun(title) {
   const s = Math.floor(run.time);
   hud.banner(
     `${title}<br><b>${Math.floor(run.score).toLocaleString('es-ES')}</b>${record ? ' · ¡RÉCORD!' : ''}` +
-      `<small><br>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} huyendo · ${run.wrecks} patrullas fuera · R para volver a huir</small>`,
+      `<small><br>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} huyendo · ${run.wrecks} patrullas fuera · ${isTouch() ? 'toca aquí' : 'R'} para volver a huir</small>`,
   );
 }
 

@@ -11,9 +11,9 @@ import { downhill } from './flow.js';
  * they fly like any robot, but that heats things up; one shot of yours drops them.
  */
 export const TROOPER = Object.freeze({
-  max: [0, 0, 0, 3, 5, 6],     // on the street at once, by wanted level
-  squad: [0, 0, 0, 2, 3, 3],   // per roadblock
-  every: [0, 0, 0, 14, 11, 9],  // seconds between roadblocks
+  max: [0, 0, 0, 2, 3, 3],     // on the street at once, by wanted level
+  squad: [0, 0, 0, 2, 2, 3],   // per roadblock
+  every: [0, 0, 0, 30, 24, 20], // seconds between roadblocks: now and then, not round every corner  // seconds between roadblocks
   ahead: [9, 16],              // tiles of road between you and a new roadblock
   range: 280,                  // px they can shoot from
   aimTime: 0.6,                // they hold aim this long before the first shot
