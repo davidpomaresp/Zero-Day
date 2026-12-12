@@ -37,6 +37,7 @@ export function createAudio() {
     siren.start();
   }
   addEventListener('keydown', start, { once: true });
+  addEventListener('pointerdown', start, { once: true });
 
   /** @param {number} freq @param {number} dur @param {OscillatorType} type @param {number} vol */
   function blip(freq, dur, type, vol) {

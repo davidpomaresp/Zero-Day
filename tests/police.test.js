@@ -93,18 +93,21 @@ describe('helicopter', () => {
 });
 
 describe('helicopter searchlight', () => {
-  it('comes and goes instead of staying on you all the time', () => {
+  it('stays steadily on while it hunts and goes dark in a tunnel', () => {
     const h = createHeli();
     const car = createCar(1000, 1000);
     updateHeli(h, car, HELI.level, false, { x: 900, y: 1000 }, 1 / 60);
-    let on = 0, off = 0;
+    let switches = 0, last = h.beam;
     for (let s = 0; s < 30; s += 1 / 60) {
       updateHeli(h, car, HELI.level, false, { x: 0, y: 0 }, 1 / 60);
-      if (h.beam) on++;
-      else off++;
+      if (h.beam !== last) switches++;
+      last = h.beam;
     }
-    expect(on).toBeGreaterThan(0);
-    expect(off / (on + off)).toBeGreaterThan(0.3);
+    // Never toggles: no blinking, whatever the rate.
+    expect(switches).toBeLessThanOrEqual(1);
+    expect(h.beam).toBe(true);
+    for (let s = 0; s < 1; s += 1 / 60) updateHeli(h, car, HELI.level, true, { x: 0, y: 0 }, 1 / 60);
+    expect(h.lit).toBe(false);
   });
 });
 

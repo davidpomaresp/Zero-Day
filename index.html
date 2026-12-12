@@ -2,7 +2,9 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Zero Day</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #07040f; font-family: 'Segoe UI', system-ui, sans-serif; color: #9fb4ff; }
@@ -36,6 +38,29 @@
       #help { bottom: 18px; left: 20px; font-size: 11px; letter-spacing: 1px; opacity: 0.6; }
       @keyframes blink { 50% { opacity: 0.3; } }
       @media (max-width: 1100px) { #help { display: none; } }
+      /* Touch screens: on-screen buttons, and the HUD moves out of the thumbs' way. */
+      body.touch { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      body.touch #help { display: none; }
+      body.touch #gauge { bottom: auto; top: 14px; right: 50%; transform: translateX(50%); text-align: center; }
+      body.touch #speed { font-size: 30px; }
+      body.touch #hpbox { bottom: 12px; width: min(220px, 24vw); }
+      body.touch #banner { pointer-events: auto; font-size: 24px; }
+      body.touch #toast { top: 20%; font-size: 17px; }
+      #pad { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
+      #pad .btn { position: absolute; pointer-events: auto; display: flex; align-items: center; justify-content: center; border: 2px solid #3ef0ff88; background: #07040f55; color: #cfe8ff; font-weight: 800; letter-spacing: 1px; border-radius: 18px; touch-action: none; }
+      #pad .btn.on { background: #3ef0ff44; border-color: #3ef0ff; }
+      #pad .steer { bottom: calc(18px + env(safe-area-inset-bottom)); width: min(16vw, 120px); height: min(34vh, 150px); font-size: 34px; }
+      #pad .left { left: calc(16px + env(safe-area-inset-left)); }
+      #pad .right { left: calc(28px + min(16vw, 120px) + env(safe-area-inset-left)); }
+      #pad .pedal { right: calc(16px + env(safe-area-inset-right)); width: min(15vw, 110px); font-size: 15px; }
+      #pad .gas { bottom: calc(18px + env(safe-area-inset-bottom)); height: min(30vh, 130px); border-color: #8affc188; }
+      #pad .brake { bottom: calc(18px + env(safe-area-inset-bottom)); right: calc(28px + min(15vw, 110px) + env(safe-area-inset-right)); height: min(20vh, 86px); width: min(13vw, 90px); border-color: #ff2e8888; }
+      #pad .small { width: min(13vw, 90px); height: min(13vh, 56px); font-size: 12px; }
+      #pad .fire { right: calc(16px + env(safe-area-inset-right)); bottom: calc(30px + min(30vh, 130px) + env(safe-area-inset-bottom)); border-color: #ff2e8888; }
+      #pad .nitro { right: calc(28px + min(15vw, 110px) + env(safe-area-inset-right)); bottom: calc(30px + min(20vh, 86px) + env(safe-area-inset-bottom)); border-color: #ffb54788; }
+      #pad .drift { left: calc(16px + env(safe-area-inset-left)); bottom: calc(30px + min(34vh, 150px) + env(safe-area-inset-bottom)); }
+      #turn { display: none; }
+      @media (orientation: portrait) { body.touch #turn { display: flex; position: fixed; inset: 0; z-index: 9; align-items: center; justify-content: center; background: #07040fee; color: #3ef0ff; font-size: 20px; letter-spacing: 2px; text-align: center; padding: 24px; } }
     </style>
   </head>
   <body>

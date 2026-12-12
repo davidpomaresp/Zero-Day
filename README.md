@@ -14,6 +14,8 @@ Un arcade de persecuciones en 3D que hago en mis ratos libres. Vas en un coche p
 - **Shift**: nitro
 - **R**: reiniciar
 
+En el móvil salen botones en pantalla (pon el móvil en horizontal).
+
 Las estrellas van subiendo con el tiempo y cada vez llegan más patrullas, robots en patinete y en moto, controles con vallas y, al final, un helicóptero. Por la ciudad hay túneles para despistar a los drones y kits para reparar el coche.
 
 ## Arrancarlo

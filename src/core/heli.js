@@ -11,8 +11,6 @@ export const HELI = Object.freeze({
   level: 5,           // wanted level it shows up at
   speed: 290,         // px/s: almost your top speed, so it really chases you
   lightRadius: 40,    // px on the ground
-  lightOn: 5,         // the searchlight sweeps for this long...
-  lightOff: 4,        // ...then goes dark for this long while it repositions
   lightLag: 3,        // how quickly the light catches up (1/s)
   hp: 10,
   downTime: 25,       // seconds before a new one comes
@@ -75,12 +73,8 @@ export function updateHeli(h, car, level, hidden, entry, dt) {
     h.y += (dy / d) * step;
     h.angle = Math.atan2(dy, dx);
   }
-  // The searchlight comes and goes: on for a sweep, then dark for a while.
-  h.beamFor -= dt;
-  if (h.beamFor <= 0) {
-    h.beam = !h.beam;
-    h.beamFor = h.beam ? HELI.lightOn : HELI.lightOff;
-  }
+  // The light stays on while it hunts: a steady, soft pool, never switching on and off.
+  h.beam = true;
   // The light swings towards the car, but only within reach of the helicopter.
   const k = 1 - Math.exp(-HELI.lightLag * dt);
   if (!hidden) {
