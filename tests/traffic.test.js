@@ -87,8 +87,8 @@ describe('robot pedestrians', () => {
     };
     expect(hit(e)).toBe(1);
     expect(wantedLevel(e)).toBe(0);
-    for (let k = 0; k < 5; k++) hit(e);
+    for (let k = 0; k < 8; k++) hit(e);
     expect(wantedLevel(e)).toBeGreaterThanOrEqual(1);
-    expect(ESCAPE.heatPerWalker * 5).toBeGreaterThanOrEqual(20);
+    expect(ESCAPE.heatPerWalker * 8).toBeGreaterThanOrEqual(20);
   });
 });

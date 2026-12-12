@@ -25,7 +25,7 @@ export const COP = Object.freeze({
 });
 
 /**
- * @typedef {'chase' | 'wrecked'} CopState
+ * @typedef {'chase' | 'parked' | 'wrecked'} CopState  parked: across the street at a checkpoint, waiting for you
  * @typedef {{ id: string, car: Car, hp: number, state: CopState, wreckFor: number, stuck: number, reversing: number, cooldown: number }} Cop
  */
 
@@ -48,6 +48,7 @@ export function copControls(cop, target, field, grid, topSpeed, dt) {
   const c = cop.car;
   const idle = { throttle: 0, steer: 0, handbrake: false };
   if (cop.state === 'wrecked') return idle;
+  if (cop.state === 'parked') return { throttle: 0, steer: 0, handbrake: true };
 
   const dist = Math.hypot(target.x - c.x, target.y - c.y);
   /** @type {import('./grid.js').Vec | null} */

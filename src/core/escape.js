@@ -9,9 +9,10 @@ import { createCop, copControls, updateCop, hitCop, COP } from './cop.js';
 import { isCovered } from './zone.js';
 import { createTrooper, updateTrooper, updateShots, roadblockSpot, riderSpot, knock, TROOPER, RIDER } from './troopers.js';
 import { createHeli, updateHeli, hitHeli, HELI } from './heli.js';
+import { layRoadblock, smashPieces, updatePieces, BLOCK } from './roadblock.js';
 import { createKits, updateKits, KITS } from './pickups.js';
 import { createProps, smashProps, updateProps } from './props.js';
-import { createTrafficMap, createCiv, createWalker, updateCiv, updateWalker, wreckCiv, spawnTile, TRAFFIC } from './traffic.js';
+import { createTrafficMap, createCiv, createWalker, updateCiv, updateWalker, wreckCiv, flingCiv, spawnTile, TRAFFIC } from './traffic.js';
 
 /** @typedef {import('./zone.js').ZoneDef} ZoneDef */
 /** @typedef {import('./car.js').Car} Car */
@@ -24,23 +25,23 @@ import { createTrafficMap, createCiv, createWalker, updateCiv, updateWalker, wre
  */
 export const ESCAPE = Object.freeze({
   hp: 100,
-  heatPerSecond: 0.45,          // wanted level +1 about every 45 s on its own
-  heatPerWreck: 12,
-  heatPerDrone: 20,
-  maxCops: [2, 3, 4, 6, 8, 10],  // by wanted level 0..5
-  copSpeed: [0.72, 0.78, 0.84, 0.9, 0.95, 1], // share of your top speed
-  spawnEvery: [5, 4.5, 4, 3.2, 2.6, 2],
+  heatPerSecond: 0.2,           // wanted level +1 about every 100 s on its own
+  heatPerWreck: 6,
+  heatPerDrone: 10,
+  maxCops: [1, 2, 3, 4, 5, 6],   // by wanted level 0..5
+  copSpeed: [0.66, 0.72, 0.78, 0.83, 0.87, 0.91], // share of your top speed
+  spawnEvery: [8, 7, 6, 5, 4.2, 3.5],
   spawnMin: 14,                 // tiles away from you, so they never pop up in your face
   spawnMax: 26,
   radius: 13,                   // cars collide as circles
-  ramDamage: 0.08,              // per px/s of closing speed above ramSafe
+  ramDamage: 0.06,              // per px/s of closing speed above ramSafe
   ramSafe: 60,
   takedownSpeed: 230,           // ram a cop this hard and it takes a hit too
   wallDamage: 0.07,
   wallSafe: 110,
   droneZap: 8,
-  heatPerWalker: 4,             // five robots run over = one more star; one by accident barely shows
-  heatPerCrash: 2,              // smashing into a civilian car hard
+  heatPerWalker: 2.5,           // eight robots run over = one more star; one by accident barely shows
+  heatPerCrash: 0.8,             // smashing into a civilian car hard
   civDamage: 0.5,               // civilian cars are softer than patrol cars
   repairDelay: 4,               // seconds without a scratch before the chassis starts to self-repair
   repairRate: 3,                // hp per second
@@ -48,10 +49,11 @@ export const ESCAPE = Object.freeze({
   pinTime: 2.5,                 // slower than pinSpeed with 2 cops on you this long = busted
   pinSpeed: 80,                 // being shoved around between them doesn't count as escaping
   score: { perSecond: 10, drift: 30, wreck: 250, drone: 120 },
+  nitro: { burn: 2.5, recharge: 12 }, // seconds of boost, then seconds until it's ready again
 });
 
 /**
- * @typedef {'running' | 'busted' | 'destroyed' | 'away'} EscapePhase  away = out on the highway
+ * @typedef {'running' | 'busted' | 'destroyed'} EscapePhase
  * @typedef {{
  *   def: ZoneDef, car: Car, hp: number, cops: Cop[], drones: import('./drone.js').Drone[],
  *   weapon: import('./weapon.js').Weapon, wanted: import('./alert.js').Alert,
@@ -61,8 +63,9 @@ export const ESCAPE = Object.freeze({
  *   traffic: import('./traffic.js').TrafficMap | null, civs: import('./traffic.js').Civ[], walkers: import('./traffic.js').Walker[],
  *   props: import('./props.js').Props, covered: boolean, kits: import('./pickups.js').Kit[],
  *   troopers: import('./troopers.js').Trooper[], shots: import('./troopers.js').Shot[], blockIn: number, rideIn: number,
- *   heli: import('./heli.js').Heli
+ *   heli: import('./heli.js').Heli, nitro: { burn: number, charge: number }, barriers: import('./roadblock.js').Piece[]
  * }} Escape
+ * nitro.burn: seconds of boost left (0 = off); nitro.charge: 0..1, ready at 1
  *
  * @typedef {{ type: 'crash', speed: number } | { type: 'shot' } | { type: 'ram', speed: number, by: string }
  *   | { type: 'hit' | 'wrecked' | 'spawned' | 'takedown', by: string }
@@ -72,7 +75,8 @@ export const ESCAPE = Object.freeze({
  *   | { type: 'smash', kind: string, x: number, y: number } | { type: 'tunnel', inside: boolean }
  *   | { type: 'repair', amount: number, x: number, y: number }
  *   | { type: 'roadblock', x: number, y: number } | { type: 'trooperShot' | 'trooperHit' | 'trooperDown', by: string }
- *   | { type: 'blasted' } | { type: 'exit' } | { type: 'rider', kind: 'scooter' | 'bike' } | { type: 'heli', what: 'arrived' | 'crashed' | 'lit' | 'lost' | 'hit' | 'down' }} EscapeEvent
+ *   | { type: 'blasted' } | { type: 'rider', kind: 'scooter' | 'bike' } | { type: 'heli', what: 'arrived' | 'crashed' | 'lit' | 'lost' | 'hit' | 'down' }
+ *   | { type: 'nitro', on: boolean }} EscapeEvent
  */
 
 /** Lane rules are worked out once per map. @type {WeakMap<ZoneDef, import('./traffic.js').TrafficMap>} */
@@ -105,6 +109,8 @@ export function createEscape(def, { seed = 1, police = true, traffic = true } = 
     blockIn: 4,
     rideIn: 6,
     heli: createHeli(),
+    nitro: { burn: 0, charge: 1 },
+    barriers: [],
     spawnIn: 2,
     pinned: 0,
     calm: 0,
@@ -223,7 +229,18 @@ export function stepEscape(e, ctl, dt) {
     if (e.police && !covered) raiseAlert(e.wanted, ESCAPE.heatPerSecond * dt);
   }
 
-  const impact = updateCar(e.car, you, grid, dt);
+  // Nitro: hold it to fire it when the gauge is full; it burns for a couple of seconds, then refills.
+  const n = e.nitro;
+  if (n.burn > 0) {
+    n.burn = Math.max(0, n.burn - dt);
+    if (n.burn === 0) events.push({ type: 'nitro', on: false });
+  } else if (n.charge < 1) n.charge = Math.min(1, n.charge + dt / ESCAPE.nitro.recharge);
+  else if (!over && ctl.boost) {
+    n.burn = ESCAPE.nitro.burn;
+    n.charge = 0;
+    events.push({ type: 'nitro', on: true });
+  }
+  const impact = updateCar(e.car, { ...you, boost: n.burn > 0, throttle: n.burn > 0 ? Math.max(you.throttle, 0.6) : you.throttle }, grid, dt);
   if (impact > 60) events.push({ type: 'crash', speed: impact });
   damage(e, (impact - ESCAPE.wallSafe) * ESCAPE.wallDamage, events);
 
@@ -276,6 +293,16 @@ export function stepEscape(e, ctl, dt) {
 
   const level = wantedLevel(e);
   const topSpeed = CAR.maxSpeed * Math.min(1.05, ESCAPE.copSpeed[level] + (e.heli.lit ? HELI.copBoost : 0));
+  for (const cop of e.cops) {
+    if (cop.state !== 'parked') continue;
+    // The checkpoint car pulls out after you once you're on top of it, or gets bored waiting.
+    cop.wreckFor -= dt;
+    if (cop.wreckFor <= 0 || Math.hypot(cop.car.x - e.car.x, cop.car.y - e.car.y) < 90) {
+      cop.state = 'chase';
+      cop.wreckFor = 0;
+      cop.cooldown = 1;
+    }
+  }
   e.cops = e.cops.filter((cop) => {
     const ctlCop = over ? { throttle: 0, steer: 0, handbrake: true } : copControls(cop, e.car, e.field, grid, topSpeed, dt);
     return !updateCop(cop, ctlCop, grid, dt);
@@ -305,6 +332,12 @@ export function stepEscape(e, ctl, dt) {
   // Lamps, fences, benches and bins: you, the police and wrecks all knock them flying.
   for (const p of smashProps(e.props, e.car)) events.push({ type: 'smash', kind: p.kind, x: p.x, y: p.y });
   for (const cop of e.cops) smashProps(e.props, cop.car);
+  for (const p of smashPieces(e.barriers, e.car)) {
+    events.push({ type: 'smash', kind: p.kind, x: p.x, y: p.y });
+    damage(e, BLOCK[p.kind].damage, events);
+  }
+  for (const cop of e.cops) smashPieces(e.barriers, cop.car);
+  e.barriers = updatePieces(e.barriers, e.car, TROOPER.despawn * grid.tile, dt);
   updateProps(e.props, dt);
 
   const kit = updateKits(e.kits, e.car, e.phase === 'running' && e.hp < ESCAPE.hp, dt);
@@ -335,13 +368,6 @@ export function stepEscape(e, ctl, dt) {
       if (cop) events.push({ type: 'spawned', by: cop.id });
       e.spawnIn = ESCAPE.spawnEvery[level];
     }
-  }
-
-  // Off the north edge through the highway mouth: the game takes you out of town.
-  const ex = e.def.exit;
-  if (ex && e.phase === 'running' && e.car.y < (ex.y0 + 1) * grid.tile && e.car.x > ex.x0 * grid.tile && e.car.x < (ex.x1 + 1) * grid.tile) {
-    e.phase = 'away';
-    events.push({ type: 'exit' });
   }
 
   if (e.phase === 'running') {
@@ -377,14 +403,18 @@ function stepPoliceExtras(e, covered, level, over, events, dt) {
       const spot = roadblockSpot(e.field, grid, e.car, () => random(e));
       if (spot) {
         events.push({ type: 'roadblock', x: spot.x, y: spot.y });
-        const n = TROOPER.squad[level];
-        // Side by side across the road, facing you.
+        // Barriers across the street, cones in front, a patrol car behind, troopers in cover.
         const a = Math.atan2(e.car.y - spot.y, e.car.x - spot.x);
-        const px = -Math.sin(a), py = Math.cos(a);
-        for (let i = 0; i < n; i++) {
-          const off = (i - (n - 1) / 2) * 22;
-          const x = spot.x + px * off, y = spot.y + py * off;
-          if (!isSolidAtGrid(grid, x, y)) e.troopers.push(createTrooper(`trooper${e.nextId++}`, x, y, a));
+        const lay = layRoadblock(grid, spot, a, () => random(e), level >= 5, () => `bar${e.nextId++}`);
+        e.barriers.push(...lay.pieces);
+        if (lay.car && !e.cops.some((c) => Math.hypot(c.car.x - spot.x, c.car.y - spot.y) < 60)) {
+          const cop = createCop(`cop${e.nextId++}`, lay.car.x, lay.car.y, lay.car.angle);
+          cop.state = 'parked';
+          cop.wreckFor = 30;
+          e.cops.push(cop);
+        }
+        for (const g of lay.guards.slice(0, TROOPER.squad[level])) {
+          if (!isSolidAtGrid(grid, g.x, g.y)) e.troopers.push(createTrooper(`trooper${e.nextId++}`, g.x, g.y, a));
         }
       }
       e.blockIn = TROOPER.every[level];
@@ -461,6 +491,18 @@ function stepTraffic(e, m, events, dt) {
   e.civs = e.civs.filter((v) => updateCiv(v, m, grid, obstacles, rnd, dt));
 
   for (const v of e.civs) {
+    if (v.ride) {
+      // Two wheels don't stop a car: anything that hits them sends them flying.
+      if (v.state !== 'drive') continue;
+      const hitBy = [e.car, ...e.cops.map((c) => c.car)].find((c) => Math.hypot(c.x - v.car.x, c.y - v.car.y) < TRAFFIC.hitRadius + c.half && Math.hypot(c.vx, c.vy) > 40);
+      if (!hitBy) continue;
+      flingCiv(v, hitBy);
+      if (hitBy === e.car) {
+        events.push({ type: 'walkerHit', by: v.id });
+        if (e.police) raiseAlert(e.wanted, ESCAPE.heatPerWalker);
+      }
+      continue;
+    }
     const closing = collideCars(e.car, v.car, grid);
     if (closing > 40) {
       const fresh = v.state === 'drive';
@@ -475,7 +517,8 @@ function stepTraffic(e, m, events, dt) {
     for (const cop of e.cops) if (collideCars(cop.car, v.car, grid) > 60) wreckCiv(v);
   }
   for (let i = 0; i < e.civs.length; i++) {
-    for (let j = i + 1; j < e.civs.length; j++) collideCars(e.civs[i].car, e.civs[j].car, grid);
+    if (e.civs[i].ride) continue;
+    for (let j = i + 1; j < e.civs.length; j++) if (!e.civs[j].ride) collideCars(e.civs[i].car, e.civs[j].car, grid);
   }
 
   e.walkers = e.walkers.filter((w) => {

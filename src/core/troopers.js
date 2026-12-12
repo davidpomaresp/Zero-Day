@@ -6,38 +6,38 @@ import { downhill } from './flow.js';
 /** @typedef {import('./car.js').Car} Car */
 
 /**
- * AXIOM robot police on foot. From two stars up they set up roadblocks ahead of you:
+ * AXIOM robot police on foot. From three stars up they set up roadblocks ahead of you:
  * a few troopers standing on the road, shooting energy bolts. Run them over and
  * they fly like any robot, but that heats things up; one shot of yours drops them.
  */
 export const TROOPER = Object.freeze({
-  max: [0, 0, 3, 5, 7, 9],     // on the street at once, by wanted level
-  squad: [0, 0, 2, 3, 3, 4],   // per roadblock
-  every: [0, 0, 9, 7, 6, 5],   // seconds between roadblocks
+  max: [0, 0, 0, 3, 5, 6],     // on the street at once, by wanted level
+  squad: [0, 0, 0, 2, 3, 3],   // per roadblock
+  every: [0, 0, 0, 14, 11, 9],  // seconds between roadblocks
   ahead: [9, 16],              // tiles of road between you and a new roadblock
   range: 280,                  // px they can shoot from
   aimTime: 0.6,                // they hold aim this long before the first shot
   cooldown: [1.6, 1.3, 1.1],   // between shots, per trooper, by level 2..4+ (index clamps)
   shotSpeed: 420,
   shotLife: 0.9,
-  shotDamage: 5,
+  shotDamage: 4,
   hitRadius: 14,
   walkSpeed: 34,
   downTime: 5,
   despawn: 36,                 // tiles
-  heatRunOver: 6,
+  heatRunOver: 4,
   score: 150,
 });
 
 /**
  * Troopers that ride in to meet you instead of waiting on foot. E-scooters show up
- * from one star and only tail you until two stars; cyber-bikes from three stars are
+ * from two stars and only tail you until three stars; cyber-bikes from four stars are
  * nearly as fast as your car and shoot on the move.
  */
 export const RIDER = Object.freeze({
-  max: [0, 1, 2, 3, 4, 5],
-  every: [0, 10, 9, 7, 6, 5],
-  bikeShare: [0, 0, 0, 0.6, 0.7, 0.8],
+  max: [0, 0, 1, 2, 2, 3],
+  every: [0, 0, 14, 11, 9, 8],
+  bikeShare: [0, 0, 0, 0, 0.5, 0.6],
   spawn: [10, 16],             // tiles away, behind you if possible
   scooter: { top: 175, accel: 140, turn: 4.2, range: 160, cooldown: 2 },
   bike: { top: 285, accel: 260, turn: 3, range: 230, cooldown: 1.3 },
@@ -220,8 +220,8 @@ function ride(t, car, grid, hidden, level, shots, dt, field) {
   else if (!isSolidAt(grid, t.x, ny)) t.y = ny;
   else t.speed *= 0.3;
   t.walk += t.speed * dt;
-  // Scooters only tail you at one star; everything shoots from two.
-  if (!sees || d > k.range || level < 2) {
+  // Scooters only tail you at two stars; everything shoots from three.
+  if (!sees || d > k.range || level < 3) {
     t.aim = 0;
     return null;
   }

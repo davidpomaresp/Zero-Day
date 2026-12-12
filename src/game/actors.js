@@ -5,6 +5,7 @@ import { C } from './palette.js';
 import { visionPolygon, DRONE } from '../core/drone.js';
 import { radialGlow, hash } from './textures.js';
 import { bake, createRobot, createRobotMesh } from './robots.js';
+import { civRide } from '../core/traffic.js';
 
 /** @typedef {import('../core/escape.js').Escape} Escape */
 
@@ -126,7 +127,7 @@ const CIV_PAINTS = [0xe8e8f0, 0x2a2e44, 0xffb547, 0x3ef0ff, 0xff6aa8, 0x8affc1, 
  */
 export function createCivMesh(seed) {
   const r = (/** @type {number} */ k) => hash(seed, k);
-  if (r(12) < 0.25) return createCivRider(seed);
+  if (civRide(seed)) return createCivRider(seed);
   const g = new THREE.Group();
   const paint = new THREE.MeshStandardMaterial({ color: CIV_PAINTS[Math.floor(r(1) * CIV_PAINTS.length)] });
   const glass = new THREE.MeshStandardMaterial({ color: 0x0a1a2a });
@@ -191,7 +192,7 @@ function createCivRider(seed) {
   const paint = new THREE.MeshStandardMaterial({ color: CIV_PAINTS[Math.floor(r(1) * CIV_PAINTS.length)] });
   const dark = new THREE.MeshStandardMaterial({ color: 0x0b0c12 });
   const ring = neon(neonColor);
-  const bike = r(14) < 0.6;
+  const bike = civRide(seed) === 'bike';
   /** @param {THREE.BufferGeometry} geo @param {THREE.Material} m @param {number} x @param {number} y */
   const add = (geo, m, x, y) => {
     const b = new THREE.Mesh(geo, m);
@@ -228,6 +229,7 @@ function createCivRider(seed) {
   g.add(robot);
   const out = bake(g);
   out.userData.rider = true;
+  out.rotation.order = 'YXZ'; // roll about its own length when it falls over
   return out;
 }
 
@@ -413,6 +415,11 @@ export function createActors(scene, run) {
         car.rotation.x = 0.3;
         if (Math.random() < 0.5) this.burst(c.x, c.y, 1.2, Math.random() < 0.3 ? C.amber : 0x444a66, 1);
       }
+      // Nitro: a jet of hot sparks out of the back while it burns.
+      if (z.nitro.burn > 0) {
+        const bx = c.x - Math.cos(c.angle) * 20, by = c.y - Math.sin(c.angle) * 20;
+        this.burst(bx, by, 0.5, Math.random() < 0.5 ? C.amber : 0xfff1c9, 3);
+      }
       car.updateMatrixWorld();
       trails.update(car, Math.hypot(c.vx, c.vy));
 
@@ -454,7 +461,14 @@ export function createActors(scene, run) {
       for (const v of z.civs) {
         const m = /** @type {THREE.Group} */ (civs.get(v.id));
         const wreck = v.state === 'wreck';
-        m.position.set(v.car.x * S, wreck ? 0.05 : m.userData.rider ? 0 : 0.18 + Math.sin(now * 3 + v.look) * 0.03, v.car.y * S);
+        if (v.ride) {
+          // Scooters and bikes: tumbling through the air, then lying on their side.
+          m.position.set(v.car.x * S, v.z * S, v.car.y * S);
+          if (v.state === 'flung') m.rotation.set(v.spin, yaw(v.car.angle) + v.spin * 0.5, v.spin * 1.4);
+          else m.rotation.set(wreck ? 1.35 : 0, yaw(v.car.angle), 0);
+          continue;
+        }
+        m.position.set(v.car.x * S, wreck ? 0.05 : 0.18 + Math.sin(now * 3 + v.look) * 0.03, v.car.y * S);
         m.rotation.set(wreck ? 0.2 : 0, yaw(v.car.angle), wreck ? -0.15 : 0);
         if (wreck && Math.random() < 0.15) this.burst(v.car.x, v.car.y, 1, 0x444a66, 1);
       }

@@ -89,7 +89,6 @@ export function buildCity(scene, def) {
   scene.add(beaconMesh);
 
   buildTunnels(scene, def, tile);
-  addExitSigns(scene, def, tile);
   addTrees(scene, def, tile);
   addBridgeRails(scene, def, tile);
   const skyline = addSkyline(scene, W, D);
@@ -115,35 +114,6 @@ export function buildCity(scene, def) {
       traffic(dt);
     },
   };
-}
-
-/**
- * Green motorway gantries over the east avenue, pointing the way out of town: the only
- * green signs in the city, so they stand out against the neon.
- * @param {THREE.Scene} scene @param {import('../core/zone.js').ZoneDef} def @param {number} tile
- */
-function addExitSigns(scene, def, tile) {
-  const ex = def.exit;
-  if (!ex) return;
-  const steel = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.8, roughness: 0.4 });
-  const x0 = ex.x0 * tile, x1 = (ex.x1 + 1) * tile;
-  const texts = [['AUTOPISTA 26  ↑\nNORTE · BOSQUE', '#0f6b3c'], ['SALIDA  ↑\nPINE HOLLOW · CASCADE PASS', '#0f6b3c'], ['AUTOPISTA 26  ↑\n1 KM', '#0f6b3c']];
-  [8, 22, 34].forEach((ty, i) => {
-    const z = ty * tile;
-    for (const x of [x0 - 0.3, x1 + 0.3]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.4, 8, 0.4), steel);
-      post.position.set(x, 4, z);
-      scene.add(post);
-    }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 1, 0.5, 0.5), steel);
-    beam.position.set((x0 + x1) / 2, 7.8, z);
-    scene.add(beam);
-    const [text, bg] = texts[i];
-    const tex = signTexture(text, '#f2f4ef', { w: 640, h: 256, font: 'bold 64px sans-serif', bg, border: true });
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(12, 4.8), new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.55, roughness: 0.6 }));
-    face.position.set((x0 + x1) / 2, 7.8 + 2.4, z + 0.3);
-    scene.add(face);
-  });
 }
 
 /**

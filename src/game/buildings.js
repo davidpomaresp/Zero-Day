@@ -14,7 +14,7 @@ import { hash } from './textures.js';
  * windows keep the same size on every building, whatever its dimensions.
  * @param {number} seed
  * @param {string[]} palette
- * @param {{ cols: number, rows: number, fill: number, band?: boolean }} look
+ * @param {{ cols: number, rows: number, fill: number, band?: boolean, style?: 'dots' | 'ribbon' | 'slit' | 'office' }} look
  */
 function facadeTexture(seed, palette, look) {
   const c = document.createElement('canvas');
@@ -24,14 +24,45 @@ function facadeTexture(seed, palette, look) {
   g.fillStyle = '#000';
   g.fillRect(0, 0, 128, 128);
   const cw = 128 / look.cols, ch = 128 / look.rows;
+  const style = look.style ?? 'dots';
+  const pick = (/** @type {number} */ r, /** @type {number} */ k) => palette[Math.floor(hash(r, k + seed) * palette.length)];
   for (let r = 0; r < look.rows; r++) {
     const litFloor = hash(seed, r) > 0.92;
+    if (style === 'ribbon') {
+      // Continuous strip windows: a dim glass band per floor, with lit stretches along it.
+      g.globalAlpha = 0.16;
+      g.fillStyle = palette[0];
+      g.fillRect(0, r * ch + ch * 0.3, 128, ch * 0.42);
+      let k = 0;
+      while (k < look.cols) {
+        const run = 1 + Math.floor(hash(k + seed * 7, r) * 4);
+        if (litFloor || hash(k + seed * 31, r + 9) < look.fill) {
+          g.globalAlpha = litFloor ? 0.9 : 0.45 + hash(r, k) * 0.5;
+          g.fillStyle = pick(r, k);
+          g.fillRect(k * cw + 1, r * ch + ch * 0.32, run * cw - 2, ch * 0.38);
+        }
+        k += run;
+      }
+      continue;
+    }
+    if (style === 'office') {
+      // Glass office floors: every bay faintly lit, mullions between, whole floors on at night.
+      for (let k = 0; k < look.cols; k++) {
+        const on = litFloor || hash(k + seed * 31, r) < look.fill;
+        g.globalAlpha = on ? 0.55 + hash(r, k) * 0.4 : 0.1;
+        g.fillStyle = on ? pick(r, k) : palette[0];
+        g.fillRect(k * cw + 1, r * ch + 2, cw - 2, ch - 4);
+      }
+      continue;
+    }
     for (let k = 0; k < look.cols; k++) {
       const v = hash(k + seed * 31, r);
       if (!litFloor && v > look.fill) continue;
       g.globalAlpha = litFloor ? 0.9 : 0.3 + hash(r, k) * 0.65;
-      g.fillStyle = palette[Math.floor(hash(r, k + seed) * palette.length)];
-      g.fillRect(k * cw + cw * 0.18, r * ch + ch * 0.25, cw * 0.64, ch * 0.5);
+      g.fillStyle = pick(r, k);
+      // Slits: tall and narrow, art deco. Dots: the usual punched windows.
+      if (style === 'slit') g.fillRect(k * cw + cw * 0.35, r * ch + ch * 0.12, cw * 0.3, ch * 0.76);
+      else g.fillRect(k * cw + cw * 0.18, r * ch + ch * 0.25, cw * 0.64, ch * 0.5);
     }
     if (look.band) {
       // Balcony slab under each floor: a thin cold line.
@@ -220,6 +251,54 @@ function facadeCylinder(/** @type {number} */ x, /** @type {number} */ z, /** @t
 }
 
 /**
+ * Straight-sided tower on a regular polygon (3 = wedge, 6 = hex, 8 = octagon): flat faces,
+ * windows at the usual size, optionally narrowing towards the top.
+ * @param {number} x @param {number} z @param {number} r corner radius @param {number} sides
+ * @param {number} base @param {number} h @param {number} seed @param {number} rot @param {number} [top] radius at the top
+ */
+function facadePrism(x, z, r, sides, base, h, seed, rot, top = r) {
+  /** @type {number[]} */ const pos = [];
+  /** @type {number[]} */ const nor = [];
+  /** @type {number[]} */ const uv = [];
+  /** @type {number[]} */ const idx = [];
+  const off = [hash(seed, 1), hash(seed, 2)];
+  for (let i = 0; i < sides; i++) {
+    const a0 = rot + (i / sides) * Math.PI * 2, a1 = rot + ((i + 1) / sides) * Math.PI * 2;
+    const p = [[Math.cos(a0) * r, 0, Math.sin(a0) * r], [Math.cos(a1) * r, 0, Math.sin(a1) * r], [Math.cos(a1) * top, h, Math.sin(a1) * top], [Math.cos(a0) * top, h, Math.sin(a0) * top]];
+    const am = (a0 + a1) / 2;
+    const n = new THREE.Vector3(Math.cos(am), (r - top) / h, Math.sin(am)).normalize();
+    const faceW = Math.hypot(p[1][0] - p[0][0], p[1][2] - p[0][2]);
+    const v0 = pos.length / 3;
+    p.forEach(([px, py, pz], k) => {
+      pos.push(x + px, base + py, z + pz);
+      nor.push(n.x, n.y, n.z);
+      uv.push(off[0] + i * 0.37 + ((k === 1 || k === 2 ? 1 : 0) * faceW) / FACADE_W, off[1] + (base + py) / FACADE_H);
+    });
+    idx.push(v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  return geo;
+}
+
+/** Flat polygon roof for a prism. @param {number} x @param {number} z @param {number} r @param {number} sides @param {number} y @param {number} rot */
+function prismCap(x, z, r, sides, y, rot) {
+  return new THREE.CircleGeometry(r, sides, -rot, Math.PI * 2).rotateX(-Math.PI / 2).translate(x, y, z);
+}
+
+/** A thin box from a to b (world), for struts and bracing. @param {number[]} a @param {number[]} b @param {number} t thickness */
+function strut(a, b, t) {
+  const v = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const geo = new THREE.BoxGeometry(t, v.length(), t);
+  geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.clone().normalize()));
+  geo.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  return geo;
+}
+
+/**
  * Every building in the city, merged into a handful of meshes (one per look),
  * so a city four times bigger still costs only a few draw calls.
  * Downtown blocks pick one of several shapes: setback towers, round towers,
@@ -236,6 +315,17 @@ export function buildBuildings(scene, def, tile) {
   const towerTex = TOWER_PALETTES.map((p, i) => facadeTexture(i * 17 + 3, p, { cols: 10, rows: 12, fill: 0.4 }));
   for (const tex of towerTex) for (const c of CLADDING) looks.push({ tex, color: c.color, metal: c.metal, glow: c.metal < 0.5 ? 1.1 : 1.6 });
   const TOWER_LOOKS = looks.length;
+  // Other facade styles, each on the claddings that suit it.
+  /** @param {THREE.Texture[]} texs @param {number[]} clads @returns {{ start: number, n: number }} */
+  const family = (texs, clads) => {
+    const start = looks.length;
+    for (const tex of texs) for (const ci of clads) looks.push({ tex, color: CLADDING[ci].color, metal: CLADDING[ci].metal, glow: CLADDING[ci].metal < 0.5 ? 1.1 : 1.5 });
+    return { start, n: looks.length - start };
+  };
+  const RIBBON = family([['#9fe8ff', '#3ef0ff', '#e8f4ff'], ['#ffcf8a', '#ffb547', '#fff1c9'], ['#ff6aa8', '#7a5cff', '#ffcf8a']].map((p, i) => facadeTexture(101 + i * 7, p, { cols: 12, rows: 12, fill: 0.45, style: 'ribbon' })), [0, 1, 2, 4]);
+  const SLIT = family([['#ffcf8a', '#ffb547'], ['#e8f4ff', '#9fb4ff'], ['#8affc1', '#3ef0ff']].map((p, i) => facadeTexture(131 + i * 7, p, { cols: 16, rows: 6, fill: 0.5, style: 'slit' })), [3, 2, 5]);
+  const OFFICE = family([['#1d3a5a', '#cfe8ff', '#e8f4ff', '#9fd8ff'], ['#2a2a3a', '#fff1c9', '#ffcf8a', '#e8f4ff']].map((p, i) => facadeTexture(151 + i * 7, p, { cols: 8, rows: 12, fill: 0.35, style: 'office' })), [0, 1, 4]);
+  const pickIn = (/** @type {{ start: number, n: number }} */ f, /** @type {number} */ seed, /** @type {number} */ k) => f.start + Math.floor(hash(seed, k) * f.n);
   const flats = facadeTexture(71, ['#ffcf8a', '#ffb547', '#9fe8ff'], { cols: 6, rows: 3, fill: 0.5, band: true });
   const MID0 = looks.length;
   for (const c of MIDRISE) looks.push({ tex: flats, color: c.color, metal: c.metal, glow: 1.2 });
@@ -251,6 +341,10 @@ export function buildBuildings(scene, def, tile) {
   const details = [];
   /** @type {THREE.BufferGeometry[]} */
   const roofs = [];
+  /** Bare concrete: fins, floor slabs, crowns. @type {THREE.BufferGeometry[]} */
+  const concrete = [];
+  /** Dark steel: exoskeletons, struts, frames. @type {THREE.BufferGeometry[]} */
+  const steel = [];
   /** @type {THREE.BufferGeometry[][]} */
   const ads = ADS.map(() => []);
   /** Vertical neon on tower corners: the clean downtown look. @type {THREE.BufferGeometry[][]} */
@@ -464,23 +558,63 @@ export function buildBuildings(scene, def, tile) {
     }
 
     if (b.kind === GROUND.midrise) {
-      // Apartment blocks: brick, concrete, painted. Some step back on top, some have balconies.
-      const look = MID0 + Math.floor(hash(seed, 6) * MIDRISE.length);
-      const floors = 3 + Math.floor(hash(seed, 1) * 6);
-      const h = floors * 2.8;
-      byLook[look].push(facadeBox(x, z, w, d, 0, h, seed));
-      if (hash(seed, 3) > 0.5) byLook[look].push(facadeBox(x, z, w * 0.7, d * 0.7, h, 2.8, seed + 5));
-      if (hash(seed, 8) > 0.5) {
-        // Balcony slabs along the longest side.
-        const along = w >= d;
-        for (let f = 1; f < floors; f++) {
-          details.push(along ? plainBox(x, z + d / 2 + 0.4, w * 0.9, 0.8, f * 2.8 - 0.1, 0.15) : plainBox(x + w / 2 + 0.4, z, 0.8, d * 0.9, f * 2.8 - 0.1, 0.15));
+      // The old blocks: a row of separate buildings along the block, each its own height,
+      // paint, roof and frontage, so a street reads as many houses and not one box.
+      const along = w >= d;
+      const len = along ? w : d;
+      /** @type {number[]} */
+      const cuts = [0];
+      while (cuts[cuts.length - 1] < len) cuts.push(Math.min(len, cuts[cuts.length - 1] + 7 + hash(seed, cuts.length) * 7));
+      if (len - cuts[cuts.length - 2] < 5 && cuts.length > 2) cuts.splice(cuts.length - 2, 1);
+      for (let i = 0; i + 1 < cuts.length; i++) {
+        const ls = seed * 7 + i * 13;
+        const L = cuts[i + 1] - cuts[i];
+        const lx = along ? x - w / 2 + cuts[i] + L / 2 : x, lz = along ? z : z - d / 2 + cuts[i] + L / 2;
+        const lw = along ? L - 0.15 : w, ld = along ? d : L - 0.15;
+        const look = MID0 + Math.floor(hash(ls, 6) * MIDRISE.length);
+        const floors = 2 + Math.floor(hash(ls, 1) * 7);
+        const h = floors * 2.8;
+        byLook[look].push(facadeBox(lx, lz, lw, ld, 0, h, ls));
+        // Cornice and a shopfront band: depth at the top and the bottom.
+        concrete.push(plainBox(lx, lz, lw + 0.5, ld + 0.5, h - 0.3, 0.45));
+        if (hash(ls, 9) < 0.6) concrete.push(plainBox(lx, lz, lw + 0.3, ld + 0.3, 2.9, 0.3));
+        // Bay windows stacked up the front on some.
+        if (hash(ls, 8) < 0.4 && floors >= 3) {
+          for (const side of [-1, 1]) {
+            const bx = along ? lx : lx + side * (lw / 2 + 0.45), bz = along ? lz + side * (ld / 2 + 0.45) : lz;
+            byLook[look].push(facadeBox(bx, bz, along ? Math.min(3, lw * 0.4) : 0.9, along ? 0.9 : Math.min(3, ld * 0.4), 2.8, h - 3.4, ls + 3));
+          }
+        } else if (hash(ls, 8) < 0.7) {
+          // Balcony slabs with railings.
+          for (let f = 1; f < floors; f++) {
+            for (const side of [-1, 1]) {
+              details.push(along ? plainBox(lx, lz + side * (ld / 2 + 0.4), lw * 0.85, 0.8, f * 2.8 - 0.1, 0.15) : plainBox(lx + side * (lw / 2 + 0.4), lz, 0.8, ld * 0.85, f * 2.8 - 0.1, 0.15));
+              clutter.push(along ? plainBox(lx, lz + side * (ld / 2 + 0.78), lw * 0.85, 0.05, f * 2.8, 0.9) : plainBox(lx + side * (lw / 2 + 0.78), lz, 0.05, ld * 0.85, f * 2.8, 0.9));
+            }
+          }
         }
+        // Roofs: water tower, pitched, a stepped-back floor, or clutter and signs.
+        const rr = hash(ls, 3);
+        if (rr < 0.22) {
+          const tx = lx + (hash(ls, 4) - 0.5) * lw * 0.4, tz = lz + (hash(ls, 5) - 0.5) * ld * 0.4;
+          for (const [ox, oz] of [[-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]]) steel.push(plainBox(tx + ox, tz + oz, 0.15, 0.15, h, 2.2));
+          details.push(new THREE.CylinderGeometry(1.2, 1.2, 2.2, 12).translate(tx, h + 3.3, tz), new THREE.ConeGeometry(1.35, 0.9, 12).translate(tx, h + 4.85, tz));
+        } else if (rr < 0.42) {
+          const roof = new THREE.CylinderGeometry(1, 1, 1, 3);
+          roof.rotateZ(Math.PI / 2);
+          roof.rotateX(Math.PI / 6);
+          const ra = lw >= ld;
+          if (!ra) roof.rotateY(Math.PI / 2);
+          roof.scale(ra ? lw : ld * 0.62, 2.4, ra ? ld * 0.62 : lw);
+          roof.translate(lx, h + 1, lz);
+          roofs.push(roof);
+        } else if (rr < 0.62) {
+          byLook[look].push(facadeBox(lx, lz, lw * 0.7, ld * 0.7, h, 2.8, ls + 5));
+          topper(lx, lz, lw * 0.7, ld * 0.7, h + 2.8, ls + 3);
+        } else topper(lx, lz, lw * 0.8, ld * 0.8, h, ls + 3);
+        if (hash(ls, 7) < 0.5) rimAt(lx, lz, lw, ld, h, Math.floor(hash(ls, 4) * RIMS.length));
+        dressOldBlock(lx, lz, lw, ld, h, ls);
       }
-      const top = hash(seed, 3) > 0.5 ? h + 2.8 : h;
-      topper(x, z, w * 0.7, d * 0.7, top, seed + 3);
-      rimAt(x, z, w, d, h, Math.floor(hash(seed, 4) * RIMS.length));
-      dressOldBlock(x, z, w, d, h, seed);
       continue;
     }
 
@@ -491,43 +625,51 @@ export function buildBuildings(scene, def, tile) {
     rimAt(x, z, w, d, podium, look);
     // Dense, Blade Runner streets downtown too: the podium gets the same clutter as the old blocks.
     dressOldBlock(x, z, w, d, podium, seed);
-    const shape = Math.floor(hash(seed, 9) * 6);
+    const shape = Math.floor(hash(seed, 9) * 12);
     const m = Math.min(w, d);
     const tl = Math.floor(hash(seed, 55) * TOWER_LOOKS);
 
     if (shape === 1 && m >= 14) {
-      // Round tower, sometimes tapering.
+      // Round tower in strip windows, sometimes tapering, with a concrete ring every few floors.
       const r = m * 0.36, th = 30 + hash(seed, 50) * 60;
-      byLook[tl].push(facadeCylinder(x, z, r, podium, th, seed, hash(seed, 51) > 0.5 ? r * 0.75 : r));
-      const cap = new THREE.CircleGeometry(hash(seed, 51) > 0.5 ? r * 0.75 : r, 20).rotateX(-Math.PI / 2).translate(x, podium + th, z);
-      roofs.push(cap);
-      topper(x, z, r, r, podium + th, seed);
+      const top = hash(seed, 51) > 0.5 ? r * 0.75 : r;
+      const rl = pickIn(RIBBON, seed, 56);
+      byLook[rl].push(facadeCylinder(x, z, r, podium, th, seed, top));
+      for (let y = 8.4; y < th - 2; y += 8.4) {
+        const rr = r + (top - r) * (y / th) + 0.5;
+        concrete.push(new THREE.CylinderGeometry(rr, rr, 0.5, 24).translate(x, podium + y, z));
+      }
+      roofs.push(new THREE.CircleGeometry(top, 20).rotateX(-Math.PI / 2).translate(x, podium + th, z));
+      topper(x, z, top, top, podium + th, seed);
       continue;
     }
     if (shape === 2 && Math.max(w, d) >= 24) {
-      // Twin towers joined by a sky bridge.
+      // Twin glass office towers joined by a sky bridge.
       const along = w >= d;
       const tw = along ? w * 0.3 : w * 0.6, td = along ? d * 0.6 : d * 0.3;
       const th = 40 + hash(seed, 50) * 40;
-      for (const s of [-1, 1]) {
-        const tx = x + (along ? s * w * 0.27 : 0), tz = z + (along ? 0 : s * d * 0.27);
-        byLook[tl].push(facadeBox(tx, tz, tw, td, podium, th, seed + s));
+      const ol = pickIn(OFFICE, seed, 56);
+      for (const sd of [-1, 1]) {
+        const tx = x + (along ? sd * w * 0.27 : 0), tz = z + (along ? 0 : sd * d * 0.27);
+        byLook[ol].push(facadeBox(tx, tz, tw, td, podium, th, seed + sd));
         rimAt(tx, tz, tw, td, podium + th, tl);
-        topper(tx, tz, tw, td, podium + th, seed + s * 5);
+        cornerStrips(tx, tz, tw, td, podium, th, tl);
+        topper(tx, tz, tw, td, podium + th, seed + sd * 5);
       }
       const by = podium + th * 0.7;
-      byLook[tl].push(facadeBox(x, z, along ? w * 0.3 : tw * 0.4, along ? td * 0.4 : d * 0.3, by, 3, seed + 9));
+      byLook[ol].push(facadeBox(x, z, along ? w * 0.3 : tw * 0.4, along ? td * 0.4 : d * 0.3, by, 3, seed + 9));
       holo.push(new THREE.BoxGeometry(along ? w * 0.3 : 0.15, 0.15, along ? 0.15 : d * 0.3).translate(x, by - 0.1, z));
       continue;
     }
     if (shape === 3) {
-      // Stepped "wedding cake": each tier smaller than the last.
+      // Stepped "wedding cake" in tall slit windows, a concrete cornice on every tier.
       let tw = w * 0.85, td = d * 0.85, y = podium;
       const tiers = 3 + Math.floor(hash(seed, 50) * 3);
+      const sl = pickIn(SLIT, seed, 56);
       for (let i = 0; i < tiers; i++) {
         const th = 8 + hash(seed, 60 + i) * 10;
-        byLook[tl].push(facadeBox(x, z, tw, td, y, th, seed + i * 3));
-        rimAt(x, z, tw, td, y + th, tl + i);
+        byLook[sl].push(facadeBox(x, z, tw, td, y, th, seed + i * 3));
+        concrete.push(plainBox(x, z, tw + 0.6, td + 0.6, y + th - 0.2, 0.6));
         y += th;
         tw *= 0.75;
         td *= 0.75;
@@ -539,13 +681,154 @@ export function buildBuildings(scene, def, tile) {
       // Twisting stack: boxes turned a little more on every floor group.
       const tw = m * 0.55, th = 6;
       const n = 6 + Math.floor(hash(seed, 50) * 8);
+      const rl = hash(seed, 57) < 0.5 ? pickIn(RIBBON, seed, 56) : tl;
       for (let i = 0; i < n; i++) {
         const g = facadeBox(0, 0, tw, tw, 0, th, seed + i);
         g.rotateY(i * 0.12);
         g.translate(x, podium + i * th, z);
-        byLook[tl].push(g);
+        byLook[rl].push(g);
+        const slab = plainBox(0, 0, tw + 0.5, tw + 0.5, th - 0.25, 0.25);
+        slab.rotateY(i * 0.12);
+        slab.translate(x, podium + i * th, z);
+        concrete.push(slab);
       }
       topper(x, z, tw, tw, podium + n * th, seed);
+      continue;
+    }
+    if (shape === 5 && m >= 12) {
+      // Hex or octagon tower, glass, steel mullions on every corner.
+      const sides = hash(seed, 52) < 0.5 ? 6 : 8;
+      const r = m * 0.4, th = 40 + hash(seed, 50) * 55, rot = hash(seed, 53) * Math.PI;
+      const top = hash(seed, 54) < 0.4 ? r * 0.82 : r;
+      const pl = hash(seed, 57) < 0.5 ? pickIn(OFFICE, seed, 56) : tl;
+      byLook[pl].push(facadePrism(x, z, r, sides, podium, th, seed, rot, top));
+      for (let i = 0; i < sides; i++) {
+        const a = rot + (i / sides) * Math.PI * 2;
+        steel.push(strut([x + Math.cos(a) * (r + 0.1), podium, z + Math.sin(a) * (r + 0.1)], [x + Math.cos(a) * (top + 0.1), podium + th, z + Math.sin(a) * (top + 0.1)], 0.3));
+      }
+      roofs.push(prismCap(x, z, top, sides, podium + th, rot));
+      // A slimmer crown on top.
+      byLook[pl].push(facadePrism(x, z, top * 0.6, sides, podium + th, 6 + hash(seed, 58) * 8, seed + 3, rot + Math.PI / sides));
+      topper(x, z, top * 0.6, top * 0.6, podium + th + 6 + hash(seed, 58) * 8, seed + 1);
+      continue;
+    }
+    if (shape === 6 && m >= 14) {
+      // Top-heavy: a slim concrete core carrying a wide glass block, on diagonal struts.
+      const core = m * 0.34, H = 45 + hash(seed, 50) * 40;
+      const ch = H * 0.62;
+      byLook[tl].push(facadeBox(x, z, core, core, podium, ch, seed));
+      const along = w >= d;
+      const uw = along ? w * 0.78 : m * 0.6, ud = along ? m * 0.6 : d * 0.78;
+      const uh = H - ch;
+      const ul = pickIn(RIBBON, seed, 56);
+      byLook[ul].push(facadeBox(x, z, uw, ud, podium + ch, uh, seed + 4));
+      concrete.push(plainBox(x, z, uw + 0.4, ud + 0.4, podium + ch - 0.6, 0.6));
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        steel.push(strut([x + sx * core / 2, podium + ch * 0.55, z + sz * core / 2], [x + sx * (uw / 2 - 0.6), podium + ch - 0.6, z + sz * (ud / 2 - 0.6)], 0.5));
+      }
+      rimAt(x, z, uw, ud, podium + H, tl);
+      topper(x, z, uw * 0.7, ud * 0.7, podium + H, seed);
+      continue;
+    }
+    if (shape === 7) {
+      // Kowloon stack: rooms piled on rooms, no two the same, cluttered all over.
+      const n = 10 + Math.floor(hash(seed, 50) * 10);
+      /** @type {number[][]} */
+      const placed = [];
+      for (let i = 0; i < n; i++) {
+        const bw = w * (0.25 + hash(seed, 200 + i) * 0.35), bd = d * (0.25 + hash(seed, 300 + i) * 0.35);
+        const bx = x + (hash(seed, 400 + i) - 0.5) * (w - bw) * 0.95, bz = z + (hash(seed, 500 + i) - 0.5) * (d - bd) * 0.95;
+        // Sit on whatever is already under it.
+        const under = placed.filter(([px, pz, pw, pd]) => Math.abs(px - bx) < (pw + bw) / 2 && Math.abs(pz - bz) < (pd + bd) / 2).reduce((y, q) => Math.max(y, q[4]), podium);
+        const bh = 5.6 + Math.floor(hash(seed, 600 + i) * 4) * 2.8;
+        byLook[MID0 + Math.floor(hash(seed, 700 + i) * MIDRISE.length)].push(facadeBox(bx, bz, bw, bd, under, bh, seed + i * 11));
+        placed.push([bx, bz, bw, bd, under + bh]);
+        if (hash(seed, 800 + i) < 0.5) rimAt(bx, bz, bw, bd, under + bh, i);
+        if (hash(seed, 850 + i) < 0.35) details.push(plainBox(bx + bw * 0.2, bz, 1.4, 1.4, under + bh, 1.8));
+        if (hash(seed, 900 + i) < 0.3 && under + bh > 12) {
+          const c = Math.floor(hash(seed, 950 + i) * SIGN_COLORS.length);
+          hanging[c].push(plainBox(bx + bw / 2 + 0.6, bz, 0.3, 2, under + 1, Math.min(8, bh - 1)));
+        }
+      }
+      continue;
+    }
+    if (shape === 8 && m >= 12) {
+      // Art deco: slit windows between concrete ribs, two setbacks, a stepped crown and a spire.
+      let tw = m * 0.62, y = podium;
+      const sl = pickIn(SLIT, seed, 56);
+      for (const [hk, shrink] of [[0.55, 0.78], [0.3, 0.7], [0.15, 0.6]]) {
+        const th = (40 + hash(seed, 50) * 40) * hk;
+        byLook[sl].push(facadeBox(x, z, tw, tw, y, th, seed + y));
+        const ribs = Math.max(3, Math.floor(tw / 2.2));
+        for (let i = 0; i <= ribs; i++) {
+          const t = -tw / 2 + (i / ribs) * tw;
+          concrete.push(plainBox(x + t, z + tw / 2 + 0.15, 0.4, 0.3, y, th), plainBox(x + t, z - tw / 2 - 0.15, 0.4, 0.3, y, th));
+          concrete.push(plainBox(x + tw / 2 + 0.15, z + t, 0.3, 0.4, y, th), plainBox(x - tw / 2 - 0.15, z + t, 0.3, 0.4, y, th));
+        }
+        concrete.push(plainBox(x, z, tw + 1, tw + 1, y + th, 0.8));
+        y += th + 0.8;
+        tw *= shrink;
+      }
+      const spire = 10 + hash(seed, 59) * 12;
+      details.push(new THREE.ConeGeometry(tw * 0.35, spire, 4).rotateY(Math.PI / 4).translate(x, y + spire / 2, z));
+      beacons.push(new THREE.Vector3(x, y + spire, z));
+      cornerStrips(x, z, m * 0.62, m * 0.62, podium, 6, tl);
+      continue;
+    }
+    if (shape === 9 && Math.max(w, d) >= 20) {
+      // Slab with an exoskeleton: big steel X-braces across the broad faces.
+      const along = w >= d;
+      const sw = along ? w * 0.82 : m * 0.4, sd = along ? m * 0.4 : d * 0.82;
+      const H = 40 + hash(seed, 50) * 35;
+      const ol = pickIn(OFFICE, seed, 56);
+      byLook[ol].push(facadeBox(x, z, sw, sd, podium, H, seed));
+      const span = along ? sw : sd;
+      const bays = Math.max(2, Math.round(span / 12));
+      const bayH = H / Math.max(2, Math.round(H / 14));
+      for (const side of [-1, 1]) {
+        /** @param {number} t @param {number} y */
+        const P = (t, y) => (along ? [x - sw / 2 + t, podium + y, z + side * (sd / 2 + 0.5)] : [x + side * (sw / 2 + 0.5), podium + y, z - sd / 2 + t]);
+        for (let b = 0; b < bays; b++) {
+          const t0 = (b / bays) * span, t1 = ((b + 1) / bays) * span;
+          for (let y = 0; y < H - 0.1; y += bayH) {
+            steel.push(strut(P(t0, y), P(t1, y + bayH), 0.45), strut(P(t1, y), P(t0, y + bayH), 0.45));
+            steel.push(strut(P(t0, y + bayH), P(t1, y + bayH), 0.35));
+          }
+          steel.push(strut(P(t0, 0), P(t0, H), 0.5));
+        }
+        steel.push(strut(P(span, 0), P(span, H), 0.5));
+      }
+      rimAt(x, z, sw, sd, podium + H, tl);
+      topper(x, z, sw * 0.6, sd * 0.8, podium + H, seed);
+      continue;
+    }
+    if (shape === 10 && m >= 12) {
+      // Wedge: a three-sided blade, the top cut to a point on one side.
+      const r = m * 0.5, H = 35 + hash(seed, 50) * 50, rot = hash(seed, 53) * Math.PI * 2;
+      const rl = pickIn(RIBBON, seed, 56);
+      byLook[rl].push(facadePrism(x, z, r, 3, podium, H, seed, rot));
+      byLook[rl].push(facadePrism(x, z, r, 3, podium + H, 12, seed + 2, rot, r * 0.25));
+      roofs.push(prismCap(x, z, r * 0.25, 3, podium + H + 12, rot));
+      for (let i = 0; i < 3; i++) {
+        const a = rot + (i / 3) * Math.PI * 2;
+        edges[tl % RIMS.length].push(strut([x + Math.cos(a) * (r + 0.1), podium, z + Math.sin(a) * (r + 0.1)], [x + Math.cos(a) * (r + 0.1), podium + H, z + Math.sin(a) * (r + 0.1)], 0.18));
+      }
+      beacons.push(new THREE.Vector3(x, podium + H + 12, z));
+      continue;
+    }
+    if (shape === 11) {
+      // Brutalist: deep concrete floor plates with the glass set well back, piers at the corners.
+      const tw = w * 0.72, td = d * 0.72;
+      const floors = 8 + Math.floor(hash(seed, 50) * 10);
+      let y = podium;
+      for (let f = 0; f < floors; f++) {
+        concrete.push(plainBox(x, z, tw + 1.2, td + 1.2, y, 0.8));
+        byLook[tl].push(facadeBox(x, z, tw - 0.6, td - 0.6, y + 0.8, 2.2, seed + f));
+        y += 3;
+      }
+      concrete.push(plainBox(x, z, tw + 1.2, td + 1.2, y, 1.2));
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) concrete.push(plainBox(x + sx * (tw / 2 + 0.2), z + sz * (td / 2 + 0.2), 1.4, 1.4, podium, y - podium + 1.2));
+      topper(x, z, tw, td, y + 1.2, seed);
       continue;
     }
 
@@ -557,7 +840,8 @@ export function buildBuildings(scene, def, tile) {
       const tx = x - w / 2 + tw / 2 + 1 + hash(seed, 30 + i) * Math.max(0, w - tw - 2);
       const tz = z - d / 2 + td / 2 + 1 + hash(seed, 40 + i) * Math.max(0, d - td - 2);
       const th = 14 + Math.pow(hash(seed, 50 + i), 2) * 70;
-      const ti = Math.floor(hash(seed, 55 + i) * TOWER_LOOKS);
+      const fam = hash(seed, 54 + i);
+      const ti = fam < 0.25 ? pickIn(RIBBON, seed, 55 + i) : fam < 0.45 ? pickIn(OFFICE, seed, 55 + i) : Math.floor(hash(seed, 55 + i) * TOWER_LOOKS);
       byLook[ti].push(facadeBox(tx, tz, tw, td, podium, th, seed + i * 7));
       rimAt(tx, tz, tw, td, podium + th, ti);
       if (hash(seed, 85 + i) < 0.3) cornerStrips(tx, tz, tw, td, podium, th, ti);
@@ -607,6 +891,8 @@ export function buildBuildings(scene, def, tile) {
     const tex = muralTexture(MURALS[i], i);
     scene.add(new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.32 })));
   });
+  if (concrete.length) scene.add(new THREE.Mesh(mergeGeometries(concrete.map((g) => (g.index ? g.toNonIndexed() : g))), new THREE.MeshStandardMaterial({ color: 0x5e6270, metalness: 0.15, roughness: 0.75 })));
+  if (steel.length) scene.add(new THREE.Mesh(mergeGeometries(steel.map((g) => (g.index ? g.toNonIndexed() : g))), new THREE.MeshStandardMaterial({ color: 0x15161e, metalness: 0.9, roughness: 0.35 })));
   if (clutter.length) scene.add(new THREE.Mesh(mergeGeometries(clutter), new THREE.MeshStandardMaterial({ color: 0x3a3c48, metalness: 0.5, roughness: 0.6 })));
   if (cables.length) {
     const geo = new THREE.BufferGeometry();

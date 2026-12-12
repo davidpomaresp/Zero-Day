@@ -195,10 +195,6 @@ set(P0, H - 4, SEA_X - 1, H - 1, BUILDING);
 const cranes = [12, 26, 40, 54, 68, 82].map((y) => ({ x: P0 + 28, y }));
 const ships = [{ x: SEA_X + 3, y: 22, len: 14 }, { x: SEA_X + 3, y: 52, len: 18 }, { x: SEA_X + 4, y: 82, len: 10 }];
 
-// Highway exit: the east avenue runs on through the north wall, up a ramp and out of town.
-const exit = { x0: avenuesX[1][0], y0: 0, x1: avenuesX[1][1], y1: 3 };
-set(exit.x0, exit.y0, exit.x1, exit.y1, ROAD);
-
 const walls = g.map((k) => (SOLID.has(k) ? 1 : 0));
 const ctr = (t) => t * T + T / 2;
 const poly = (pts) => pts.map(([x, y]) => ({ x: (x - pts[0][0]) * T, y: (y - pts[0][1]) * T }));
@@ -208,7 +204,6 @@ const obj = (id, name, type, x, y, extra = {}) => ({ id, name, type, x, y, width
 const tunnels = [
   { x0: avenuesX[0][0], y0: 18, x1: avenuesX[0][1], y1: 31 },
   { x0: 54, y0: avenuesY[0][0], x1: 78, y1: avenuesY[0][1] },
-  { x0: exit.x0, y0: 0, x1: exit.x1, y1: 5 },   // the mouth of the highway
 ];
 
 // Drones patrol the avenues and the ring, where their routes never cross a building.
@@ -226,7 +221,6 @@ const map = {
     { name: 'bridge', type: 'string', value: [bridge.x0, bridge.y0, bridge.x1, bridge.y1].join(',') },
     { name: 'cranes', type: 'string', value: cranes.map((c) => `${c.x},${c.y}`).join(';') },
     { name: 'ships', type: 'string', value: ships.map((c) => `${c.x},${c.y},${c.len}`).join(';') },
-    { name: 'exit', type: 'string', value: [exit.x0, exit.y0, exit.x1, exit.y1].join(',') },
     { name: 'tunnels', type: 'string', value: tunnels.map((r) => [r.x0, r.y0, r.x1, r.y1].join(',')).join(';') },
   ],
   layers: [

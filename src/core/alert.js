@@ -8,7 +8,7 @@
 export const ALERT = Object.freeze({
   max: 100,
   perLevel: 20,       // 0-19 = level 0 ... 100 = level 5
-  alarm: 15,          // a drone raised the alarm
+  alarm: 10,          // a drone raised the alarm
   downed: 20,         // you shot a drone down
   decay: 1.5,         // per second, only while nobody chases you...
   calmDelay: 4,       // ...and after this many quiet seconds

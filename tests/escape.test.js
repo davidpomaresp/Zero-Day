@@ -28,9 +28,9 @@ describe('endless escape', () => {
     expect(Math.hypot(cop.x - e.car.x, cop.y - e.car.y)).toBeGreaterThan(ESCAPE.spawnMin * 32 * 0.5);
   });
 
-  it('a car that just sits there is caught within a minute', () => {
+  it('a car that just sits there is caught within two minutes', () => {
     const e = createEscape(city);
-    run(e, idle, 60);
+    run(e, idle, 120);
     expect(e.phase).not.toBe('running');
     expect(e.cops.length).toBeGreaterThan(0);
   });
@@ -42,7 +42,7 @@ describe('endless escape', () => {
     /** @type {Map<string, { born: number, closest: number }>} */
     const seen = new Map();
     const home = { ...e.car };
-    for (let t = 0; t < 60; t += dt) {
+    for (let t = 0; t < 120; t += dt) {
       stepEscape(e, idle, dt);
       // Nail the player down: rams would shove it along the street and turn this into a race.
       Object.assign(e.car, home);
@@ -54,8 +54,8 @@ describe('endless escape', () => {
       }
     }
     // Spawns are at most 26 tiles away by road: 15 s is plenty to arrive.
-    const old = [...seen.values()].filter((s) => s.born < 45);
-    expect(old.length).toBeGreaterThanOrEqual(3);
+    const old = [...seen.values()].filter((s) => s.born < 105);
+    expect(old.length).toBeGreaterThanOrEqual(2);
     for (const s of old) expect(s.closest).toBeLessThan(ESCAPE.radius * 2 + 4);
   });
 
@@ -178,5 +178,32 @@ describe('tunnels', () => {
     expect(types).toContain('tunnel');
     expect(d.state).toBe('patrol');
     expect(e.wanted.value).toBeLessThanOrEqual(heat);
+  });
+});
+
+describe('nitro', () => {
+  it('burns for a couple of seconds past top speed, then has to recharge', () => {
+    const e = createEscape(city, { police: false, traffic: false });
+    const open = gridFrom(['.'.repeat(400)]);
+    e.def = { ...e.def, grid: { ...open, tile: 32 } };
+    Object.assign(e.car, { x: 40, y: 16, angle: 0 });
+    const go = { throttle: 1, steer: 0, handbrake: false };
+    let top = 0;
+    for (let t = 0; t < 4; t += dt) stepEscape(e, go, dt);
+    const cruising = Math.hypot(e.car.vx, e.car.vy);
+    /** @type {string[]} */
+    const types = [];
+    for (let t = 0; t < ESCAPE.nitro.burn; t += dt) {
+      types.push(...stepEscape(e, { ...go, boost: true }, dt).map((v) => v.type));
+      top = Math.max(top, Math.hypot(e.car.vx, e.car.vy));
+    }
+    expect(types.filter((t) => t === 'nitro')).toHaveLength(1);
+    expect(top).toBeGreaterThan(cruising * 1.2);
+    // Holding the key again right away does nothing: the gauge is empty.
+    for (let t = 0; t < 1; t += dt) stepEscape(e, { ...go, boost: true }, dt);
+    expect(e.nitro.burn).toBe(0);
+    expect(e.nitro.charge).toBeLessThan(1);
+    for (let t = 0; t < ESCAPE.nitro.recharge; t += dt) stepEscape(e, go, dt);
+    expect(e.nitro.charge).toBe(1);
   });
 });
